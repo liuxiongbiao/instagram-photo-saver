@@ -1,0 +1,2 @@
+# 统一检出时的文本换行，与 Biome 使用的 LF 保持一致。
+* text=auto eol=lf
