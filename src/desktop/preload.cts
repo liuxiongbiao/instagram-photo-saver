@@ -1,0 +1,31 @@
+// SPDX-FileCopyrightText: 2026 liuxiongbiao
+// SPDX-License-Identifier: Apache-2.0
+
+import type { DesktopApi, DesktopUpdate } from "./protocol.ts";
+
+// 预加载脚本在 Electron 的隔离环境中运行，编译为 CommonJS 文件 preload.cjs。
+const { contextBridge, ipcRenderer } = require("electron") as typeof import("electron");
+
+// 将少量操作映射到主进程指定的 IPC 通道，界面通过这些方法发起请求。
+const api: DesktopApi = {
+  settings: () => ipcRenderer.invoke("desktop:settings"),
+  chooseDirectory: () => ipcRenderer.invoke("desktop:choose-directory"),
+  start: (link) => ipcRenderer.invoke("desktop:start", link),
+  retry: (index) => ipcRenderer.invoke("desktop:retry", index),
+  resume: () => ipcRenderer.invoke("desktop:resume"),
+  cancel: () => ipcRenderer.invoke("desktop:cancel"),
+  skip: () => ipcRenderer.invoke("desktop:skip"),
+  // 文件夹路径由主进程根据条目索引查找。
+  openFolder: (index) => ipcRenderer.invoke("desktop:open-folder", index),
+  // 转发任务数据，并返回取消订阅的函数。
+  subscribe(listener) {
+    const forward = (_event: Electron.IpcRendererEvent, update: DesktopUpdate) => listener(update);
+    ipcRenderer.on("desktop:update", forward);
+    return () => {
+      ipcRenderer.removeListener("desktop:update", forward);
+    };
+  },
+};
+
+// 将接口暴露成界面可调用的 window.photoSaver。
+contextBridge.exposeInMainWorld("photoSaver", api);

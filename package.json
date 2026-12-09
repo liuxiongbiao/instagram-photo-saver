@@ -1,0 +1,31 @@
+{
+  "name": "instagram-photo-saver",
+  "version": "0.2.1",
+  "description": "Save Instagram post photos, animations, and videos to a local folder",
+  "author": "liuxiongbiao",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node scripts/desktop.ts start",
+    "cli": "node src/cli.ts",
+    "lint": "biome check src scripts test",
+    "format": "biome check --write src scripts test",
+    "build": "node scripts/desktop.ts build",
+    "package:win": "node scripts/desktop.ts package",
+    "test": "node --test test/*.test.ts",
+    "test:packaged": "node --test test/packaged-smoke.ts",
+    "typecheck": "node scripts/desktop.ts typecheck"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
+  }
+}

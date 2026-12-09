@@ -1,0 +1,14 @@
+This application's original source code is licensed under Apache-2.0.
+The Windows distribution includes components with their own notices.
+
+Electron
+https://github.com/electron/electron
+The bundled Electron license is provided in LICENSE.electron.txt.
+Notices for Chromium and other components of the runtime are included
+in LICENSES.chromium.html.
+
+Playwright Core
+https://github.com/microsoft/playwright
+Copyright (c) Microsoft Corporation. Its Apache-2.0 LICENSE, NOTICE,
+ThirdPartyNotices.txt, and dependency notices are included in
+resources/app/node_modules/playwright-core/ in the Windows distribution.

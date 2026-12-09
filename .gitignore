@@ -1,0 +1,11 @@
+# 依赖、旧版构建输出和本地构建缓存。
+node_modules/
+.build/
+out/
+.npm-cache/
+# 旧版浏览器会话和下载目录。
+.instagram-browser/
+downloads/
+# PyCharm 等 JetBrains IDE 的本地项目配置和 Python 虚拟环境。
+/.idea/
+/.venv/

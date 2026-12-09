@@ -1,0 +1,43 @@
+name: Windows validation
+
+# 推送和拉取请求都会验证，也可以在 Actions 页面手动运行。
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# 这条工作流只读取仓库并上传本次构建产物。
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22.18.0
+          cache: npm
+      # 按锁文件安装依赖，再运行格式检查、类型检查和常规测试。
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      # 在 Actions 运行器临时目录生成 ZIP，并在同一位置读取它进行启动测试。
+      - run: npm run package:win
+        env:
+          INS_RELEASE_DIR: ${{ runner.temp }}/instagram-photo-saver-release
+      - run: npm run test:packaged
+        env:
+          INS_RELEASE_DIR: ${{ runner.temp }}/instagram-photo-saver-release
+      # 将 ZIP 和校验文件作为本次工作流的构建产物。
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: Instagram-Photo-Saver-Windows-x64
+          path: |
+            ${{ runner.temp }}/instagram-photo-saver-release/*.zip
+            ${{ runner.temp }}/instagram-photo-saver-release/*.sha256
+          if-no-files-found: error
+          compression-level: 0

@@ -1,0 +1,190 @@
+# Instagram Photo Saver
+
+在 Windows 上粘贴 Instagram 帖子或 Reel 链接，把照片、动图和视频按原帖顺序保存到本地。遇到少图或单项保存失败时，可以在结果里查看对应位置，并补下能核对的失败项。
+
+A Windows desktop app for saving photos, animations, and videos from Instagram posts and Reels in their original order.
+
+[下载和使用](#下载和使用) · [保存结果与重试](#保存结果与重试) · [在 PyCharm 中运行](#在-pycharm-中运行) · [项目结构](#项目结构) · [测试与发布](#测试与发布)
+
+## 下载和使用
+
+需要 **Windows x64**，并安装 Chrome 或 Edge。发布包内含 Electron，完整解压后即可运行。
+
+### 下载并启动
+
+1. 获取 `Instagram-Photo-Saver-v0.2.1-windows-x64.zip`。有正式版本时可在仓库的 **Releases** 下载，也可以在本机[打包](#打包与发布)。如果从 **Actions → Windows validation** 下载，先解开构建产物的外层压缩包，取出带版本号的 ZIP。
+2. 完整解压，双击解压目录里的 `Instagram Photo Saver.exe`。从旧版升级时，先关闭旧窗口，再从新版目录启动。窗口底部应显示 `v0.2.1`。从这个版本起，工具会启用 Chrome 和 Edge 的 Chromium 沙盒。
+
+### 图文使用步骤
+
+1. **复制帖子或 Reel 链接。** 在 Instagram 打开想保存的帖子，通过分享菜单复制链接。将链接粘贴到「帖子链接」输入框。点击「更改」可指定保存目录。
+
+   ![v0.2.0 桌面版，输入框中已粘贴一条示例帖子链接](docs/screenshots/desktop-start.png)
+
+2. **开始保存。** 点击「保存媒体」或按 Enter。多条链接可以每行一条粘贴，手动换行用 Shift+Enter。程序按顺序处理，单帖失败后继续下一条。
+3. **遇到登录提示时继续。** 在程序打开的 Chrome 或 Edge 窗口登录，回到工具点击「继续读取」，程序会重新打开原帖。登录有效期内可以复用会话。批量保存时也可以「跳过当前帖」或「取消队列」，已经保存的文件会保留。
+4. **查看结果。** 完成后核对已保存数量与每个位置的状态，点击「打开文件夹」查看媒体和保存记录。批量处理时，点击任一队列条目可查看该帖结果。
+
+   ![混合轮播的保存结果，四个原帖位置分别保存为照片、视频或动图](docs/screenshots/desktop-result.png)
+
+截图来自 v0.2.0 Windows 发布包的合成帖子测试，保存路径已遮盖。
+
+请仅保存你拥有或获授权保存的内容。
+
+## 保存结果与重试
+
+发布版默认保存到 Windows 下载目录下的 `Instagram Photo Saver`。点击「更改」可以选择其他位置，程序会记住你的选择。每帖有独立目录，文件名里的数字对应原帖位置。一个混合轮播的保存结果可能如下。
+
+```text
+Instagram Photo Saver/
+└── post-Abc123/
+    ├── Abc123_01.jpg
+    ├── Abc123_02.mp4
+    ├── Abc123_03.gif
+    └── download-report.json
+```
+
+- **媒体格式**　照片、GIF、动态 WebP 和 APNG 按原格式保存。视频和 Reel 需要帖子提供可直接下载的完整视频文件。只有分段流或封面可用时，该项会记为失败，同帖的其他媒体继续保存。
+- **核对完整性**　结果按原帖位置标示「已保存」「失败」和「待确认」。能核实总数时会显示预期数量，无法确认轮播读完时会提示。目录里的 `download-report.json` 保存逐项记录。
+
+### 只补失败项
+
+如下图所示，第 3 项收到图片服务的 HTTP 503 响应，其余位置已经保存。点击当前结果里的「重试失败项」，程序会重新读取原帖，核对位置和媒体后补下第 3 项，继续使用原目录。
+
+![测试中第 3 项下载失败，其他位置已保存，结果区显示重试失败项按钮](docs/screenshots/desktop-retry.png)
+
+如果原帖已修改，或原位置无法核对，程序会说明原因并保留上次结果。重新提交整条链接会新建结果目录，例如 `post-Abc123-2`。如果只缺少少数媒体，先从当前结果重试。
+
+反馈保存问题时，请提供窗口底部的版本、界面显示的失败阶段，以及可分享的失败项编号和错误信息。
+
+## 本地开发
+
+项目以 **TypeScript** 编写。**Electron** 提供桌面窗口，**HTML 和 CSS** 定义界面，**Playwright** 操作本机安装的 Chrome 或 Edge。桌面端和命令行共用下载逻辑。
+
+### 在 PyCharm 中运行
+
+准备 Windows x64、Chrome 或 Edge，以及 [Node.js 22.18 或更新版本](https://nodejs.org/en/download)。在 PyCharm 打开包含 `package.json` 的项目根目录，在底部的 **Terminal** 中运行下面的命令。
+
+```powershell
+node --version
+npm.cmd ci
+npm.cmd start
+```
+
+首次运行或 `package-lock.json` 变更后执行 `npm.cmd ci`。平时启动只需 `npm.cmd start`。首次构建会下载、校验并缓存项目指定版本的 Electron。若刚安装 Node.js 后终端找不到命令，重开 PyCharm 再试。
+
+也可以在 **Run → Edit Configurations** 下添加 **Node.js** 运行配置。脚本选 `scripts/desktop.ts`，应用参数填 `start`，工作目录选项目根目录。此入口由 PyCharm 的 Node.js 插件提供。 [PyCharm 运行配置文档](https://www.jetbrains.com/help/pycharm/run-debug-configuration-node-js.html)
+
+### 命令行
+
+在项目根目录运行以下命令。将示例链接换成实际帖子，第二个参数为可选的保存目录。也可以直接运行 `npm.cmd run cli`，按提示粘贴一条链接。
+
+```powershell
+npm.cmd run cli -- "https://www.instagram.com/p/Abc123/" "D:\图片\Instagram"
+```
+
+### 开发版和发布版的数据目录
+
+| 用途 | 开发版和命令行 | Windows 发布版 |
+| --- | --- | --- |
+| 本地应用数据 | `%LOCALAPPDATA%\Instagram Photo Saver Dev` | `%LOCALAPPDATA%\Instagram Photo Saver` |
+| 默认保存位置 | 开发版数据目录下的 `photos` | Windows 下载目录下的 `Instagram Photo Saver` |
+
+桌面版的设置和浏览器会话随版本使用各自的应用数据目录。命令行复用开发版的浏览器会话。开发编译和测试使用系统临时目录，`npm.cmd run build` 会打印保留的临时构建路径。`out/` 是旧版构建目录，当前 ZIP 的默认位置见[打包与发布](#打包与发布)。
+
+## 项目结构
+
+从 [`src/desktop/main.ts`](src/desktop/main.ts) 看桌面入口，从 [`src/cli.ts`](src/cli.ts) 看命令行入口。要跟踪媒体从帖子到文件的过程，可以直接读 [`src/downloader.ts`](src/downloader.ts)。
+
+```text
+.
+├── src/
+│   ├── desktop/              Electron 窗口、进程通信和任务队列
+│   │   ├── main.ts           主进程入口、窗口和系统目录操作
+│   │   ├── preload.cts       向界面暴露约定好的主进程接口
+│   │   ├── protocol.ts       IPC 接口、任务状态和进度类型
+│   │   ├── renderer.ts       接收链接，渲染队列、进度和结果
+│   │   ├── index.html        桌面窗口结构
+│   │   ├── styles.css        桌面窗口样式
+│   │   ├── queue.ts          按顺序执行链接，保留每帖的结果
+│   │   ├── job.ts            管理单帖任务、登录等待、取消和重试
+│   │   └── preferences.ts    读取和写入保存目录设置
+│   ├── cli.ts                命令行入口
+│   ├── browser.ts            启动 Chrome 或 Edge，管理专用会话
+│   ├── downloader.ts         下载、写盘、记录结果和重试失败项
+│   ├── viewer.ts             读取页面与轮播，核对媒体位置和完整性
+│   ├── media.ts              校验帖子链接，解析媒体与规格
+│   ├── diagnostics.ts        标记失败阶段，清理错误中的敏感链接
+│   └── app-paths.ts          定义开发版和发布版的应用数据路径
+├── scripts/
+│   ├── desktop.ts            开发启动、类型检查和打包入口
+│   ├── distribution.ts       定义发布包名称、输出位置和目录结构
+│   └── electron-runtime.ts   下载、校验和缓存 Electron
+├── test/
+│   ├── browser.test.ts           Chrome 与 Edge 启动时的沙盒选项测试
+│   ├── downloader.test.ts        媒体识别、下载与保存结果测试
+│   ├── desktop-workflow.test.ts  单帖任务流程测试
+│   ├── desktop-queue.test.ts     多链接队列测试
+│   ├── desktop-ui.test.ts        窗口输入、结果展示和打开目录测试
+│   ├── release.test.ts           Windows 便携包布局测试
+│   ├── packaged-smoke.ts         解压后的发布版启动与下载测试
+│   └── media-fixtures.ts         模拟帖子、媒体和网络故障
+├── docs/
+│   ├── spec-v1.md            当前 v0.2 规格和验收标准
+│   ├── PRD-initial.md        早期 Chrome 扩展方案
+│   ├── screenshots/         v0.2.0 发布包的操作截图
+│   │   ├── desktop-start.png
+│   │   ├── desktop-result.png
+│   │   └── desktop-retry.png
+│   └── desktop-preview.png   v0.1.0 界面截图
+├── .github/
+│   └── workflows/
+│       └── windows.yml       Windows CI、打包和构建产物上传
+├── package.json              npm 命令、运行时要求和依赖
+├── package-lock.json         锁定依赖版本
+├── tsconfig.json             源码、脚本和测试共用的 TypeScript 配置
+├── tsconfig.build.json       桌面程序编译配置
+├── biome.json                代码检查和格式配置
+├── .gitignore                本地依赖、IDE 缓存和旧输出目录的排除规则
+├── README.md                 使用、开发和发布说明
+├── LICENSE                   Apache-2.0 许可证
+├── NOTICE                    项目署名
+└── THIRD_PARTY_NOTICES       第三方许可
+```
+
+### 一条链接如何变成文件
+
+1. **接收任务。** 桌面界面通过 Electron 的进程间通信（IPC）把链接交给主进程，再由队列逐帖执行。命令行接收单条链接后，直接进入共享的浏览器流程。
+2. **读取帖子。** `browser.ts` 打开专用会话后调用 `downloader.ts`。下载器打开原帖，借助 `viewer.ts` 和 `media.ts` 从页面数据识别媒体、原帖位置和预期数量。需要登录时，等待用户确认后重新访问原帖。
+3. **保存并回报。** 下载器按位置将媒体写入帖子目录，记录逐项状态并回报进度。桌面版展示可操作的结果，命令行将结果打印到终端。
+
+当前行为和验收标准见 [v0.2 规格](docs/spec-v1.md)，早期 Chrome 扩展方案见 [历史 PRD](docs/PRD-initial.md)。
+
+## 测试与发布
+
+### 开发检查
+
+```powershell
+npm.cmd run lint
+npm.cmd run typecheck
+npm.cmd test
+```
+
+常规测试使用固定页面或替身接口，覆盖原帖重新读取、轮播完整性、按位置重试、取消、队列和目录记忆。测试夹具见 [`test/media-fixtures.ts`](test/media-fixtures.ts)。
+
+### 打包与发布
+
+```powershell
+npm.cmd run package:win
+npm.cmd run test:packaged
+```
+
+打包默认写入 `%TEMP%\instagram-photo-saver\releases`，v0.2.1 的文件为 `Instagram-Photo-Saver-v0.2.1-windows-x64.zip` 和同名的 `.zip.sha256` 校验文件。可在运行前设置 `$env:INS_RELEASE_DIR` 指定输出目录。若要验证一份已下载的 ZIP，将该变量指向 ZIP 和校验文件所在的目录，再运行 `npm.cmd run test:packaged`。
+
+[`Windows validation`](.github/workflows/windows.yml) 在 GitHub Actions 中运行检查、全量常规测试、打包和发布包测试，并将 ZIP 和 SHA-256 文件上传为 `Instagram-Photo-Saver-Windows-x64` 构建产物。正式发布时，将这两个文件作为对应版本的 **GitHub Release** 附件上传。源码提交保留源码、测试、配置、锁文件、文档和许可文件。
+
+发布包测试会核对 SHA-256、启动解压后的程序，并用合成帖子验证写盘、失败项补存和队列继续执行。公开发布前，用一台未配置过项目的 Windows x64 电脑从下载 ZIP 开始走完流程。用获授权的真实帖子分别验收单图、混合轮播、动图、Reel、登录恢复和失败项补存，抽查已保存的视频能否正常播放。
+
+## 许可与署名
+
+项目由 liuxiongbiao 发起，采用 [Apache-2.0](LICENSE)。二次分发时请保留项目署名和适用的许可文件，并标明修改过的文件。 [项目署名](NOTICE) · [第三方许可](THIRD_PARTY_NOTICES)

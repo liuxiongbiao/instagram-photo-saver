@@ -1,0 +1,72 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 liuxiongbiao
+     SPDX-License-Identifier: Apache-2.0 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- 只允许加载同源脚本和样式。桌面页面通过预加载桥接请求主进程操作。 -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <title>Instagram 照片保存器</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./renderer.js"></script>
+  </head>
+  <body>
+    <main class="app">
+      <header class="heading">
+        <div>
+          <p class="name">Instagram Photo Saver</p>
+          <h1>保存帖子媒体</h1>
+        </div>
+        <div class="film-strip" aria-hidden="true"><span></span><span></span><span></span></div>
+      </header>
+
+      <div class="workspace">
+        <form id="post-form" class="composer">
+          <label for="post-link">帖子链接</label>
+          <div class="input-row">
+            <textarea id="post-link" rows="2" inputmode="url" placeholder="https://www.instagram.com/p/…" aria-describedby="link-help" autocomplete="off" spellcheck="false" required></textarea>
+            <button id="save" class="primary" type="submit">保存媒体</button>
+          </div>
+          <p class="link-help" id="link-help">每行一条链接，Enter 保存，Shift+Enter 换行。</p>
+          <div class="folder-row">
+            <span class="folder-label">保存位置</span>
+            <span id="directory" class="path">正在读取…</span>
+            <button id="choose-folder" class="secondary" type="button" aria-label="更改保存位置">更改</button>
+          </div>
+        </form>
+
+        <section class="queue" id="queue" aria-labelledby="queue-title" hidden>
+          <div class="queue-heading">
+            <div class="queue-summary">
+              <h2 id="queue-title">任务队列</h2>
+              <p id="queue-status" aria-live="polite"></p>
+            </div>
+            <button id="skip" class="secondary" type="button" hidden>跳过当前帖</button>
+            <button id="cancel-queue" class="secondary" type="button" hidden>取消队列</button>
+          </div>
+          <ol class="queue-list" id="queue-list" aria-label="各帖子处理状态"></ol>
+        </section>
+
+        <section class="status" id="status" data-tone="neutral" aria-label="下载状态">
+          <div class="status-header">
+            <div class="status-copy" aria-live="polite">
+              <h2 id="status-title">等待帖子链接</h2>
+              <p id="status-detail">照片、视频和动图会按原帖顺序保存。</p>
+            </div>
+            <div class="status-actions">
+              <button id="resume" class="primary" type="button" hidden>继续读取</button>
+              <button id="cancel" class="secondary" type="button" hidden>取消</button>
+              <button id="retry" class="primary" type="button" hidden>重试失败项</button>
+              <button id="open-folder" class="secondary" type="button" hidden>打开文件夹</button>
+            </div>
+          </div>
+          <progress id="progress" aria-label="已处理的轮播项目" hidden></progress>
+          <p id="result-total" hidden></p>
+          <ol id="result-items" class="result-items" aria-label="按原帖位置排列的保存结果" hidden></ol>
+        </section>
+      </div>
+      <footer><span>liuxiongbiao / Apache-2.0</span><span id="version" hidden></span></footer>
+    </main>
+  </body>
+</html>
