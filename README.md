@@ -33,14 +33,16 @@ A Windows desktop app for saving photos, animations, and videos from Instagram p
 
 ## 保存结果与重试
 
-发布版默认保存到 Windows 下载目录下的 `Instagram Photo Saver`。点击「更改」可以选择其他位置，程序会记住你的选择。每帖有独立目录，文件名里的数字对应原帖位置。一个混合轮播的保存结果可能如下。
+发布版默认保存到 Windows 下载目录下的 `Instagram Photo Saver`。点击「更改」可以选择其他位置，程序会记住你的选择。每帖有独立目录，文件名里的数字对应原帖位置。
+
+开发版的新照片和动图按帖子发布时间命名，例如 `12月10日-1.jpg`。程序会读取原帖的元数据和页面日期，并按电脑本地时区换算。只有无法核实原帖日期时，文件名才会显示「日期未知」。一个混合轮播的保存结果可能如下。
 
 ```text
 Instagram Photo Saver/
 └── post-Abc123/
-    ├── Abc123_01.jpg
+    ├── 12月10日-1.jpg
     ├── Abc123_02.mp4
-    ├── Abc123_03.gif
+    ├── 12月10日-3.gif
     └── download-report.json
 ```
 

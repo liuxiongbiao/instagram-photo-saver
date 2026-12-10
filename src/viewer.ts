@@ -20,6 +20,7 @@ export interface Album {
   items: { position: number; media: Media }[];
   expectedTotal?: number;
   incomplete?: string;
+  publishedAt?: number;
 }
 
 // 这段函数在浏览器页面中运行。根据实际可见面积，从仍留在页面中的相邻项里找出当前轮播项。
@@ -208,6 +209,80 @@ function isReel(url: string): boolean {
   return /^\/reels?\//.test(URL.parse(url)?.pathname ?? "");
 }
 
+// JSON 未提供日期时，读取原帖链接、页面元数据或原帖区域中可明确归属的时间。
+async function displayedPublicationTime(
+  page: Page,
+  post: PostLink,
+  scope?: Slide["scope"],
+): Promise<number | undefined> {
+  const candidates = await page
+    .evaluate(
+      ({ shortcode, scope }) => {
+        const matchesPost = (link: HTMLAnchorElement | null) => {
+          const match = link && /^\/(?:[\w.]+\/)?(?:p|reels?)\/([\w-]+)\/?$/.exec(link.pathname);
+          return link?.origin === location.origin && match?.[1] === shortcode;
+        };
+        const timeValue = (time: HTMLTimeElement) =>
+          (time.getAttribute("datetime") ?? time.textContent ?? "").trim();
+        const postDate = Array.from(
+          document.querySelectorAll<HTMLTimeElement>(
+            'main time, [role="main"] time, article time, [role="article"] time',
+          ),
+        )
+          .filter((time) => matchesPost(time.closest<HTMLAnchorElement>("a[href]")))
+          .map(timeValue);
+        const meta = Array.from(
+          document.querySelectorAll<HTMLMetaElement>(
+            'meta[property="article:published_time"], meta[itemprop="datePublished"]',
+          ),
+        );
+
+        // 没有日期链接时，把查找范围收窄到已经识别的原帖或唯一的正文区域。
+        const articleSelector = 'article, [role="article"]';
+        const main = document.querySelector('main, [role="main"]');
+        const articles = Array.from((main ?? document).querySelectorAll(articleSelector)).filter(
+          (article) => !article.parentElement?.closest(articleSelector) && !article.closest("aside"),
+        );
+        const linkedArticles = articles.filter((article) =>
+          Array.from(article.querySelectorAll<HTMLAnchorElement>("a[href]")).some(matchesPost),
+        );
+        const scopeElement = scope && document.querySelectorAll(scope.selector)[scope.index];
+        const scopedArticle = scopeElement?.matches(articleSelector) ? scopeElement : undefined;
+        const identifiedArticle = linkedArticles.length === 1 ? linkedArticles[0] : scopedArticle;
+        const root = identifiedArticle ?? (articles.length <= 1 ? (articles[0] ?? main) : null);
+        const outsidePost =
+          'a[href], aside, nav, li, [role="listitem"], [role="comment"], [data-comment-id], [aria-label*="comment" i], [aria-label*="评论"], [aria-label*="留言"]';
+        const bodyTimes = Array.from(root?.querySelectorAll<HTMLTimeElement>("time") ?? []).filter((time) => {
+          const context = time.closest(outsidePost);
+          const article = time.closest(articleSelector);
+          return (!article || article === root) && !(context && root?.contains(context));
+        });
+        const declared = bodyTimes.filter((time) => time.matches('[itemprop~="datePublished"]'));
+        const standaloneDates = [
+          ...new Set((declared.length ? declared : bodyTimes).map(timeValue).filter(Boolean)),
+        ];
+        return [
+          ...postDate,
+          ...meta.map((tag) => tag.content),
+          ...(standaloneDates.length === 1 ? standaloneDates : []),
+        ];
+      },
+      { shortcode: post.shortcode, scope },
+    )
+    .catch(() => []);
+  for (const candidate of candidates) {
+    const value = candidate.trim();
+    const date = /^\d{4}-\d{2}-\d{2}/.exec(value)?.[0];
+    if (!date) continue;
+    const calendar = new Date(`${date}T00:00:00Z`);
+    if (!Number.isFinite(calendar.getTime()) || !calendar.toISOString().startsWith(date)) continue;
+    const localDate = value === date;
+    if (!localDate && !/T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) continue;
+    const time = Date.parse(localDate ? `${date}T12:00:00` : value);
+    if (Number.isFinite(time)) return time;
+  }
+}
+
 // 优先解析页面已有的数据。缺少视频地址时，再读取当前播放器或等待浏览器收到帖子数据。
 export async function readAlbum(
   page: Page,
@@ -227,21 +302,29 @@ export async function readAlbum(
     }
     return result;
   };
+  const withDate = async (album: Album, publishedAt?: number, scope?: Slide["scope"]): Promise<Album> => ({
+    ...album,
+    publishedAt: publishedAt ?? (await displayedPublicationTime(page, post, scope)),
+  });
   let embedded = await metadata();
-  if (embedded.items?.every((item) => item.url)) return embeddedAlbum(embedded.items);
+  if (embedded.items?.every((item) => item.url))
+    return withDate(embeddedAlbum(embedded.items), embedded.publishedAt);
 
   const first = await waitForSlide(page, post).catch((error: unknown) => {
     if (!(error instanceof errors.TimeoutError)) throw error;
     return undefined;
   });
+  const initialDate = embedded.publishedAt;
   embedded = await metadata(first?.total ?? null);
-  if (embedded.items?.every((item) => item.url)) return embeddedAlbum(embedded.items);
-  if (!first) return embedded.items && embeddedAlbum(embedded.items);
+  const publishedAt = embedded.publishedAt ?? initialDate;
+  if (embedded.items?.every((item) => item.url))
+    return withDate(embeddedAlbum(embedded.items), publishedAt, first?.scope);
+  if (!first) return embedded.items && withDate(embeddedAlbum(embedded.items), publishedAt);
 
   const visible = await readVisibleAlbum(page, post, first, embedded);
   const latest = await metadata(visible.expectedTotal ?? embedded.total);
   const known = latest.items ?? embedded.items;
-  return known ? combineAlbum(known, visible) : visible;
+  return withDate(known ? combineAlbum(known, visible) : visible, latest.publishedAt ?? publishedAt, first.scope);
 }
 
 async function readVisibleAlbum(

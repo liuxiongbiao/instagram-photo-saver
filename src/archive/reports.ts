@@ -130,7 +130,15 @@ function safeSnapshot(value: unknown, post?: string): DownloadSession["snapshot"
     const kind = entry.kind === "image" || entry.kind === "video" ? entry.kind : undefined;
     positions.push({ position: entry.position, identity: entry.identity, kind });
   }
-  return { shortcode: parsePostLink(post).shortcode, positions };
+  const photoDate = data.photoDate;
+  return {
+    shortcode: parsePostLink(post).shortcode,
+    photoDate:
+      photoDate === null || (typeof photoDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(photoDate))
+        ? photoDate
+        : undefined,
+    positions,
+  };
 }
 
 // 旧版记录可以浏览。能恢复的记录还需带有下载时生成的媒体指纹。

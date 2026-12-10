@@ -26,6 +26,8 @@ export type DownloadItem = { position: number } & (
 // 保存已识别位置及媒体指纹，供重读原帖时比较顺序和对应关系。
 interface AlbumSnapshot {
   shortcode: string;
+  // 固定首次保存时采用的本地日期。null 表示日期未知，旧版记录没有此字段。
+  photoDate?: string | null;
   positions: { position: number; identity: string; kind?: Media["kind"] }[];
 }
 
@@ -161,6 +163,30 @@ async function createPostDirectory(output: string, shortcode: string): Promise<s
       if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
     }
   }
+}
+
+function localPhotoDate(publishedAt: number | undefined): string | null {
+  if (publishedAt === undefined) return null;
+  const date = new Date(publishedAt);
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+}
+
+// 老记录补存沿用原命名。新照片使用发布日期和原帖位置，动画图片也沿用此规则。
+function mediaFilename(
+  post: PostLink,
+  kind: Media["kind"],
+  position: number,
+  extension: string,
+  photoDate: string | null | undefined,
+): string {
+  const date = photoDate && /^(\d{4})-(\d{2})-(\d{2})$/.exec(photoDate);
+  if (kind === "image" && (photoDate === null || date)) {
+    const label = date ? `${Number(date[2])}月${Number(date[3])}日` : "日期未知";
+    return `${label}-${position}.${extension}`;
+  }
+  return `${post.shortcode}_${String(position).padStart(2, "0")}.${extension}`;
 }
 
 async function fileDigest(path: string, signal?: AbortSignal): Promise<string> {
@@ -379,6 +405,7 @@ export async function downloadPost(
         items: Array.from({ length: count }, (_, index) => ({ position: index + 1, status: "unverified" })),
         snapshot: {
           shortcode: post.shortcode,
+          photoDate: localPhotoDate(album.publishedAt),
           positions: album.items.map(({ position, media }) => ({
             position,
             identity: identity(media),
@@ -419,7 +446,10 @@ export async function downloadPost(
             : await readImage(page, media.url, responses.get(media.url));
         signal?.throwIfAborted();
         stage = "写入本地";
-        const filename = join(directory, `${post.shortcode}_${String(position).padStart(2, "0")}.${extension}`);
+        const filename = join(
+          directory,
+          mediaFilename(post, media.kind, position, extension, result.snapshot?.photoDate),
+        );
         await saveFile(filename, bytes, signal, Boolean(retry));
         result.items[position - 1] = { position, status: "saved", kind: media.kind, filename };
       } catch (error) {

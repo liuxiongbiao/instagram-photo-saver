@@ -4,7 +4,7 @@
 // 图片有直接地址。视频可能只识别出类型和位置，缺少完整文件时由下载器记录失败。
 export type Media = ({ kind: "image"; url: string } | { kind: "video"; url?: string }) & { id?: string };
 
-// 短码用于识别帖子和命名文件，URL 用于让浏览器打开标准帖子地址。
+// 短码用于识别帖子和区分归档目录，URL 用于让浏览器打开标准帖子地址。
 export interface PostLink {
   shortcode: string;
   url: string;
@@ -107,7 +107,16 @@ function readMedia(node: JsonObject): Media | undefined {
   if (url) return { kind: "image", url, id };
 }
 
-// 从页面内嵌 JSON 查找目标帖的媒体清单，同时返回识别到的轮播标志和总数。
+// 帖子元数据可能以 Unix 秒或毫秒表示时间，也可能把数字序列化成字符串。
+function readPublicationTimestamp(value: unknown): number | undefined {
+  const time = typeof value === "string" && /^\d{10,13}$/.test(value) ? Number(value) : value;
+  if (typeof time !== "number" || !Number.isSafeInteger(time)) return;
+  const milliseconds = time < 100_000_000_000 ? time * 1000 : time;
+  const year = new Date(milliseconds).getUTCFullYear();
+  if (year >= 2010 && year <= 9999) return milliseconds;
+}
+
+// 从内嵌 JSON 查找目标帖的发布时间、媒体清单和轮播线索。
 export function readEmbeddedAlbum(
   scripts: string[],
   shortcode: string,
@@ -116,11 +125,13 @@ export function readEmbeddedAlbum(
   items?: Media[];
   total: number | null;
   isCarousel: boolean;
+  publishedAt?: number;
 } {
   let best: Media[] | undefined;
   let single: Media | undefined;
   let total = expectedTotal;
   let isCarousel = (total ?? 0) > 1;
+  let publishedAt: number | undefined;
   for (const script of scripts) {
     let data: unknown;
     try {
@@ -144,6 +155,7 @@ export function readEmbeddedAlbum(
         if (child && typeof child === "object") stack.push(child);
       }
       if (node.code !== shortcode && node.shortcode !== shortcode) continue;
+      publishedAt ??= readPublicationTimestamp(node.taken_at_timestamp) ?? readPublicationTimestamp(node.taken_at);
 
       // 将两种轮播字段统一成同一份子项列表，后续使用它们在数组中的原始顺序。
       const sidecar = record(node.edge_sidecar_to_children);
@@ -205,5 +217,5 @@ export function readEmbeddedAlbum(
   // 轮播数据不足时仅返回已知线索，让调用方到页面上逐张确认。
   const items =
     best && (total === null || best.length === total) ? best : !isCarousel && single ? [single] : undefined;
-  return { items, total, isCarousel };
+  return { items, total, isCarousel, publishedAt };
 }

@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { TestContext } from "node:test";
 import { after, before, test } from "node:test";
 import type { APIResponse, Browser, Page } from "playwright-core";
 import { chromium } from "playwright-core";
+import { readRecord } from "../src/archive/reports.ts";
 import { downloadPost } from "../src/downloader.ts";
 import { parsePostLink } from "../src/media.ts";
 import { animatedGif, videoBytes } from "./media-fixtures.ts";
@@ -28,6 +29,7 @@ const imageUrl = (index: number) => `https://fixture.cdninstagram.com/${index}.p
 const animatedUrl = "https://fixture.cdninstagram.com/animated.gif";
 const videoUrl = "https://fixture.cdninstagram.com/clip.mp4?signature=fixture";
 const post = parsePostLink("https://instagram.com/p/MockPost/?img_index=3");
+const publication = new Date(2025, 11, 10, 0, 15);
 let browser: Browser;
 
 // 所有案例共用一个浏览器进程，单个案例会另建自己的浏览器上下文。
@@ -154,26 +156,68 @@ async function fixture(
 
 // 检查单图按约定命名、写入原始字节，重下时保留上一份文件。
 test("saves the single post image and leaves an earlier download intact", async (t) => {
-  const { page, output } = await fixture(t, pageMarkup(`<div class="viewer"><img src="${imageUrl(0)}"></div>`));
+  const datedPhoto = (url: string, index: number) =>
+    pageMarkup(`<div class="viewer"><img src="${imageUrl(index)}"></div>
+      <a href="/p/SuggestedPost/"><time datetime="2020-01-02">Other post</time></a>
+      <a href="${url}c/comment/"><time datetime="2025-12-11">Comment</time></a>
+      <a href="${url}"><time datetime="${publication.toISOString()}">Original post</time></a>`);
+  const { page, output } = await fixture(t, datedPhoto(post.url, 0));
   const result = await downloadPost(page, post, output);
   assert.deepEqual(result.failures, []);
   assert.equal(result.incomplete, undefined);
   assert.deepEqual(
     result.saved.map((path) => basename(path)),
-    ["MockPost_01.png"],
+    ["12月10日-1.png"],
   );
   assert.deepEqual(await readFile(result.saved[0]), images[0]);
 
   const repeated = await downloadPost(page, post, output);
   assert.notEqual(repeated.directory, result.directory);
+  assert.equal(basename(repeated.saved[0]), "12月10日-1.png");
+
+  const another = parsePostLink("https://www.instagram.com/p/SameDay/");
+  await page.route(another.url, (route) =>
+    route.fulfill({ contentType: "text/html", body: datedPhoto(another.url, 1) }),
+  );
+  const sameDay = await downloadPost(page, another, output);
+  assert.notEqual(sameDay.directory, result.directory);
+  assert.equal(basename(sameDay.saved[0]), "12月10日-1.png");
+  assert.deepEqual(await readFile(sameDay.saved[0]), images[1]);
   assert.deepEqual(await readFile(result.saved[0]), images[0]);
-  assert.equal(repeated.saved.length, 1);
+});
+
+test("uses the unlinked date inside the article that contains the original photo", async (t) => {
+  const html = pageMarkup(`<div class="viewer"><img src="${imageUrl(0)}"></div>
+    <section aria-label="评论"><time datetime="2025-12-11">Comment</time></section>
+    <time datetime="${publication.toISOString()}">10 December</time>`).replace(
+    "</main>",
+    `<article><time datetime="2025-12-09">Recommendation</time></article></main>`,
+  );
+  const { page, output } = await fixture(t, html);
+  const result = await downloadPost(page, post, output);
+  assert.deepEqual(
+    result.saved.map((file) => basename(file)),
+    ["12月10日-1.png"],
+  );
+});
+
+test("does not use comment and recommendation dates when naming the post's photo", async (t) => {
+  const html = pageMarkup(`<div class="viewer"><img src="${imageUrl(0)}"></div>
+    <section aria-label="Comments"><time datetime="2025-12-11">Comment</time></section>
+    <aside><time datetime="2025-12-09">Recommendation</time></aside>`);
+  const { page, output } = await fixture(t, html);
+  const result = await downloadPost(page, post, output);
+  assert.deepEqual(
+    result.saved.map((file) => basename(file)),
+    ["日期未知-1.png"],
+  );
 });
 
 // 原样保存轮播中的照片、视频和动图，视频有多个版本时选择最大分辨率。
 test("keeps original bytes and positions for photos, videos and GIFs in a mixed carousel", async (t) => {
   const inline = {
     code: post.shortcode,
+    taken_at_timestamp: String(publication.getTime() / 1000),
     carousel_media: [
       { display_url: imageUrl(0) },
       {
@@ -200,7 +244,7 @@ test("keeps original bytes and positions for photos, videos and GIFs in a mixed 
   const result = await downloadPost(page, post, output);
   assert.deepEqual(
     result.saved.map((path) => basename(path)),
-    ["MockPost_01.png", "MockPost_02.mp4", "MockPost_03.gif"],
+    ["12月10日-1.png", "MockPost_02.mp4", "12月10日-3.gif"],
   );
   assert.equal(result.savedVideos, 1);
   assert.deepEqual(await Promise.all(result.saved.map((path) => readFile(path))), [
@@ -269,7 +313,7 @@ for (const status of [401, 403]) {
     assert.deepEqual(result.failures, []);
     assert.deepEqual(
       result.saved.map((path) => basename(path)),
-      ["MockPost_01.png"],
+      ["日期未知-1.png"],
     );
     assert.deepEqual(await readFile(result.saved[0]), images[0]);
   });
@@ -286,7 +330,7 @@ test("walks an eight-photo carousel and writes each image in the displayed order
   assert.ok(result.directory);
   assert.deepEqual(
     (await readdir(result.directory)).sort(),
-    [...order.map((_, index) => `MockPost_0${index + 1}.png`), "download-report.json"].sort(),
+    [...order.map((_, index) => `日期未知-${index + 1}.png`), "download-report.json"].sort(),
   );
   assert.deepEqual(
     await Promise.all(result.saved.map((path) => readFile(path))),
@@ -304,7 +348,7 @@ test("saves a single photo from the main layout without an article", async (t) =
   assert.deepEqual(result.failures, []);
   assert.deepEqual(
     result.saved.map((path) => basename(path)),
-    ["MockPost_01.png"],
+    ["日期未知-1.png"],
   );
   assert.deepEqual(await readFile(result.saved[0]), images[0]);
 });
@@ -364,7 +408,7 @@ test("preserves original indices around a video and reports a truncated carousel
   );
   assert.deepEqual(
     result.saved.map((path) => basename(path)),
-    ["MockPost_01.png", "MockPost_03.png"],
+    ["日期未知-1.png", "日期未知-3.png"],
   );
 });
 
@@ -384,7 +428,7 @@ test("preserves a gap when the page exposes positions one and three", async (t) 
   );
   assert.deepEqual(
     result.saved.map((path) => basename(path)),
-    ["MockPost_01.png", "MockPost_03.png"],
+    ["日期未知-1.png", "日期未知-3.png"],
   );
   assert.match(result.incomplete ?? "", /3 项/);
 });
@@ -407,7 +451,7 @@ test("reports missing slides when the post identifies a carousel but exposes onl
   const result = await downloadPost(page, post, output);
   assert.deepEqual(
     result.saved.map((path) => basename(path)),
-    ["MockPost_01.png"],
+    ["日期未知-1.png"],
   );
   assert.match(result.incomplete ?? "", /3 项/);
 });
@@ -426,7 +470,7 @@ test("warns when the next button disappears without a known carousel total", asy
   assert.deepEqual(result.failures, []);
   assert.deepEqual(
     result.saved.map((path) => basename(path)),
-    ["MockPost_01.png", "MockPost_02.png"],
+    ["日期未知-1.png", "日期未知-2.png"],
   );
   assert.deepEqual(await Promise.all(result.saved.map((path) => readFile(path))), [images[0], images[1]]);
 });
@@ -520,15 +564,16 @@ test("cancelling while saving keeps earlier photos and stops the remaining downl
   });
 
   assert.ok(result.directory);
-  assert.deepEqual((await readdir(result.directory)).sort(), ["MockPost_01.png", "download-report.json"].sort());
+  assert.deepEqual((await readdir(result.directory)).sort(), ["日期未知-1.png", "download-report.json"].sort());
   assert.deepEqual(await readFile(result.saved[0]), images[0]);
   assert.deepEqual(result.failures, []);
 });
 
 // 构造可调整顺序及签名参数的相同媒体清单，分别模拟帖子编辑和 CDN 链接更新。
-function embeddedPhotos(order: number[], signature = "fixture"): string {
+function embeddedPhotos(order: number[], signature = "fixture", publishedAt?: Date): string {
   const inline = {
     code: post.shortcode,
+    taken_at: publishedAt === undefined ? undefined : publishedAt.getTime() / 1000,
     carousel_media: order.map((index) => ({
       display_url: imageUrl(index).replace("signature=fixture", `signature=${signature}`),
     })),
@@ -538,7 +583,7 @@ function embeddedPhotos(order: number[], signature = "fixture"): string {
 
 // 更新 CDN 签名后仍能认出同一张图，第二次只请求失败的第 3 项。
 test("retries only the failed third photo in the original directory with a fresh URL", async (t) => {
-  const initial = await fixture(t, embeddedPhotos([0, 1, 2]), 2);
+  const initial = await fixture(t, embeddedPhotos([0, 1, 2], "fixture", publication), 2);
   const before = await downloadPost(initial.page, post, initial.output);
   assert.ok(before.directory);
   assert.deepEqual(
@@ -547,7 +592,10 @@ test("retries only the failed third photo in the original directory with a fresh
   );
 
   const refreshed = await fixture(t, embeddedPhotos([0, 1, 2], "fresh"));
-  const after = await downloadPost(refreshed.page, post, refreshed.output, { retry: before });
+  const saved = await readRecord(before.directory);
+  assert.equal(saved?.session.snapshot?.photoDate, "2025-12-10");
+  assert(saved);
+  const after = await downloadPost(refreshed.page, post, refreshed.output, { retry: saved.session });
   assert.equal(after.directory, before.directory);
   assert.deepEqual(refreshed.requested, [2]);
   assert.deepEqual(
@@ -555,6 +603,10 @@ test("retries only the failed third photo in the original directory with a fresh
     ["saved", "saved", "saved"],
   );
   assert.deepEqual(await Promise.all(after.saved.map((path) => readFile(path))), images.slice(0, 3));
+  assert.deepEqual(
+    after.saved.map((file) => basename(file)),
+    ["12月10日-1.png", "12月10日-2.png", "12月10日-3.png"],
+  );
   assert.deepEqual(
     before.failures.map((item) => item.position),
     [3],
@@ -567,6 +619,31 @@ test("retries only the failed third photo in the original directory with a fresh
   assert.doesNotMatch(record, /signature=|cdninstagram/);
 });
 
+test("retries a legacy report with its original photo naming scheme", async (t) => {
+  const initial = await fixture(t, embeddedPhotos([0, 1, 2]), 2);
+  const before = await downloadPost(initial.page, post, initial.output);
+  assert(before.directory);
+  const reportPath = join(before.directory, "download-report.json");
+  const report = JSON.parse(await readFile(reportPath, "utf8"));
+  delete report.snapshot.photoDate;
+  for (const [index, name] of ["MockPost_01.png", "MockPost_02.png"].entries()) {
+    await rename(before.saved[index], join(before.directory, name));
+    report.items[index].filename = name;
+  }
+  await writeFile(reportPath, JSON.stringify(report));
+  const saved = await readRecord(before.directory);
+  assert(saved);
+
+  const refreshed = await fixture(t, embeddedPhotos([0, 1, 2], "fresh", publication));
+  const result = await downloadPost(refreshed.page, post, refreshed.output, { retry: saved.session });
+  assert.equal(result.directory, before.directory);
+  assert.deepEqual(
+    result.saved.map((file) => basename(file)),
+    ["MockPost_01.png", "MockPost_02.png", "MockPost_03.png"],
+  );
+  assert.deepEqual(refreshed.requested, [2]);
+});
+
 // 同一个帖子交换两个项目的位置时，补图应在写入之前终止。
 test("refuses to retry when the original photos have changed positions", async (t) => {
   const initial = await fixture(t, embeddedPhotos([0, 1, 2]), 2);
@@ -577,7 +654,7 @@ test("refuses to retry when the original photos have changed positions", async (
   assert.ok(before.directory);
   assert.deepEqual(
     (await readdir(before.directory)).sort(),
-    ["MockPost_01.png", "MockPost_02.png", "download-report.json"].sort(),
+    ["日期未知-1.png", "日期未知-2.png", "download-report.json"].sort(),
   );
 });
 
@@ -586,7 +663,7 @@ test("does not replace a file placed in the original directory before retry", as
   const initial = await fixture(t, embeddedPhotos([0, 1, 2]), 2);
   const before = await downloadPost(initial.page, post, initial.output);
   assert.ok(before.directory);
-  const target = join(before.directory, "MockPost_03.png");
+  const target = join(before.directory, "日期未知-3.png");
   await writeFile(target, "existing file");
 
   const refreshed = await fixture(t, embeddedPhotos([0, 1, 2]));
@@ -602,7 +679,7 @@ test("does not replace a file placed in the original directory before retry", as
   });
   assert.deepEqual(
     (await readdir(before.directory)).sort(),
-    ["MockPost_01.png", "MockPost_02.png", "MockPost_03.png", "download-report.json"].sort(),
+    ["日期未知-1.png", "日期未知-2.png", "日期未知-3.png", "download-report.json"].sort(),
   );
 });
 
@@ -613,7 +690,7 @@ test("recognizes an identical file left by an interruption before the report was
   const refreshed = await fixture(t, embeddedPhotos([0, 1, 2]));
   const successful = await downloadPost(refreshed.page, post, refreshed.output);
   const bytes = await readFile(successful.saved[2]);
-  const original = join(before.directory, "MockPost_03.png");
+  const original = join(before.directory, "日期未知-3.png");
   await writeFile(original, bytes);
   const after = await downloadPost(refreshed.page, post, refreshed.output, { retry: before });
   assert.deepEqual(after.failures, []);
@@ -641,7 +718,7 @@ test("continues after a CDN failure and reports progress after each item is proc
 
   assert.deepEqual(
     result.saved.map((path) => basename(path)),
-    ["MockPost_01.png", "MockPost_03.png"],
+    ["日期未知-1.png", "日期未知-3.png"],
   );
   assert.deepEqual(result.failures, [{ position: 2, reason: "图片服务返回 HTTP 503。" }]);
   assert.deepEqual(progress, [

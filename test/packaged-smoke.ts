@@ -123,6 +123,7 @@ async function installFixture(desktop: ElectronApplication, localCdn: string): P
             });
             const data = {
               code: "PackagedMixed",
+              taken_at: new Date(2025, 11, 10).getTime() / 1000,
               carousel_media_count: 4,
               carousel_media: [
                 image(1),
@@ -141,7 +142,8 @@ async function installFixture(desktop: ElectronApplication, localCdn: string): P
           const next =
             url === waitingPost ? `<button aria-label="Next" onclick="fetch('/test-next')">Next</button>` : "";
           const body = `<main><article><img width="420" height="300" style="display:none" src="${source}"
-          onload="requestAnimationFrame(() => requestAnimationFrame(() => this.style.display = 'block'))">${next}</article></main>`;
+          onload="requestAnimationFrame(() => requestAnimationFrame(() => this.style.display = 'block'))">
+          <time datetime="${new Date(2025, 11, 10).toISOString()}">10 December</time>${next}</article></main>`;
           return route.fulfill({ contentType: "text/html", body });
         });
         return context;
@@ -223,11 +225,8 @@ test("the packaged Windows desktop can retry a slide and continue a batch after 
       await input.press("Enter");
       await page.getByText("已保存 1 张照片", { exact: true }).waitFor({ timeout: 12_000 });
       const destination = join(outputDirectory, "post-PackagedPhoto");
-      assert.deepEqual(
-        (await readdir(destination)).sort(),
-        ["PackagedPhoto_01.png", "download-report.json"].sort(),
-      );
-      assert.deepEqual(await readFile(join(destination, "PackagedPhoto_01.png")), Buffer.from(photo, "base64"));
+      assert.deepEqual((await readdir(destination)).sort(), ["12月10日-1.png", "download-report.json"].sort());
+      assert.deepEqual(await readFile(join(destination, "12月10日-1.png")), Buffer.from(photo, "base64"));
       await page.getByRole("button", { name: "打开文件夹" }).click();
       assert.equal((await waitForFixture(desktop, "opened")).opened, destination);
 
@@ -240,7 +239,7 @@ test("the packaged Windows desktop can retry a slide and continue a batch after 
       await page.getByText(`第 3 项 · 失败 · 下载图片 · 版本 ${version}`).waitFor();
       const mixedDirectory = join(outputDirectory, "post-PackagedMixed");
       assert.deepEqual(await readFile(join(mixedDirectory, "PackagedMixed_02.mp4")), videoBytes);
-      assert.deepEqual(await readFile(join(mixedDirectory, "PackagedMixed_04.gif")), animatedGif);
+      assert.deepEqual(await readFile(join(mixedDirectory, "12月10日-4.gif")), animatedGif);
       const reportFile = join(mixedDirectory, "download-report.json");
       const initial = JSON.parse(await readFile(reportFile, "utf8"));
       assert.equal(initial.items[2].status, "failed");
@@ -252,7 +251,7 @@ test("the packaged Windows desktop can retry a slide and continue a batch after 
       const fixture = await waitForFixture(desktop, "opened");
       assert.equal(fixture.albumReads, 3);
       assert.deepEqual(fixture.requested, [1, 2, 3, 4, 3]);
-      assert.deepEqual(await readFile(join(mixedDirectory, "PackagedMixed_03.png")), Buffer.from(photo, "base64"));
+      assert.deepEqual(await readFile(join(mixedDirectory, "12月10日-3.png")), Buffer.from(photo, "base64"));
       assert.ok(!(await readdir(outputDirectory)).includes("post-PackagedMixed-2"));
       const retried = JSON.parse(await readFile(reportFile, "utf8"));
       assert.equal(retried.items[2].status, "saved");
@@ -265,7 +264,7 @@ test("the packaged Windows desktop can retry a slide and continue a batch after 
       await page.getByRole("button", { name: "本地素材库" }).click();
       await page.getByRole("searchbox", { name: "搜索" }).fill("PackagedMixed");
       await page.getByRole("button", { name: "PackagedMixed", exact: true }).click();
-      await page.locator("#library-files").getByText("PackagedMixed_04.gif").waitFor();
+      await page.locator("#library-files").getByText("12月10日-4.gif").waitFor();
 
       // 用合成的官方格式 ZIP 走真实 IPC，覆盖随发布包携带的解压依赖和本地预览。
       const exportName = "example-export";
@@ -311,7 +310,7 @@ test("the packaged Windows desktop can retry a slide and continue a batch after 
       await input.press("Enter");
       await page.getByText("已处理 3 / 3 条帖子", { exact: true }).waitFor({ timeout: 20_000 });
       const batchMixed = join(outputDirectory, "post-PackagedMixed-2");
-      assert.deepEqual(await readFile(join(batchMixed, "PackagedMixed_04.gif")), animatedGif);
+      assert.deepEqual(await readFile(join(batchMixed, "12月10日-4.gif")), animatedGif);
 
       // 均已结束后切回前两个条目，核对它们各自的报错和结果目录。
       await page.getByRole("button", { name: "第 2 条，PackagedDeleted，失败" }).click();
