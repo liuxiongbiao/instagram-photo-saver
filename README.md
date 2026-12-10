@@ -19,7 +19,7 @@ A Windows desktop app for saving photos, animations, and videos from Instagram p
 
 1. **复制帖子或 Reel 链接。** 在 Instagram 打开想保存的帖子，通过分享菜单复制链接。将链接粘贴到「帖子链接」输入框。点击「更改」可指定保存目录。
 
-   ![v0.2.0 桌面版，输入框中已粘贴一条示例帖子链接](docs/screenshots/desktop-start.png)
+   ![v0.3.0 桌面版，已粘贴示例帖子链接，下方有另存一份选项和本地素材库入口](docs/screenshots/desktop-start.png)
 
 2. **开始保存。** 点击「保存媒体」或按 Enter。多条链接可以每行一条粘贴，手动换行用 Shift+Enter。程序按顺序处理，单帖失败后继续下一条。
 3. **遇到登录提示时继续。** 在程序打开的 Chrome 或 Edge 窗口登录，回到工具点击「继续读取」，程序会重新打开原帖。登录有效期内可以复用会话。批量保存时也可以「跳过当前帖」或「取消队列」，已经保存的文件会保留。
@@ -27,7 +27,7 @@ A Windows desktop app for saving photos, animations, and videos from Instagram p
 
    ![混合轮播的保存结果，四个原帖位置分别保存为照片、视频或动图](docs/screenshots/desktop-result.png)
 
-截图来自 v0.2.0 Windows 发布包的合成帖子测试，保存路径已遮盖。
+本文截图取自 v0.3.0 Windows 发布包，使用合成帖子、导出包和示例保存路径。
 
 请仅保存你拥有或获授权保存的内容。
 
@@ -59,13 +59,27 @@ Instagram Photo Saver/
 
 ## 本地素材库
 
+### 查看下载历史
+
 点击「本地素材库」可以查看以前的下载，按帖子链接、归档日期、标题或标签搜索，并预览照片、打开视频。以前保存在其他位置的帖子，可通过「添加归档目录」重新索引。重复提交会显示当前保存目录里已有的文件，勾选「另存一份」会建立新目录。
 
 上次队列未结束时，重新打开程序后可以点击「继续上次队列」。有原帖媒体指纹的记录支持在原目录补存。旧版保存记录可以查看，补存需要能核对原位置。
 
-「离线导入 ZIP」支持 Instagram 账户中心下载的 **JSON 格式**导出包。分卷可一次选中多个 ZIP。程序在本机读取帖子和 Reels 索引，只复制索引引用的受支持媒体。选择同一导出包可以修补缺失项。开发任务和验收标准见 [TODO](docs/TODO.md)。
+![本地素材库的下载记录，选中一条混合轮播后可查看四个已保存的文件](docs/screenshots/library-history.png)
+
+### 离线导入账户导出包
+
+点击「离线导入 ZIP」，选择从 Instagram 账户中心下载的 **JSON 格式**导出包。分卷可一次选中多个 ZIP。程序在本机读取帖子和 Reels 索引，只复制索引引用的受支持媒体。导入完成后，可以在素材库查看新增数量并预览图片。选择同一导出包可以修补缺失项。
+
+![离线导入 ZIP 完成后显示新增数量，选中导入的记录可预览图片](docs/screenshots/library-import.png)
+
+### 识别并搜索图片文字
 
 在素材库选中一条记录，点击「离线识别图片文字」。程序会用自带的简体中文和英文语言包识别这条记录的图片。识别后的文字可在文件旁展开，也可直接输入搜索框。索引保存在本机，重启后仍可搜索。刷新后，被替换或移走的图片不再沿用旧文字。识别时可以取消，已完成的结果会保留。
+
+![用图片里的「本地文字归档」搜回素材，并展开查看识别出的中英文文字](docs/screenshots/library-ocr.png)
+
+开发任务和验收标准见 [TODO](docs/TODO.md)。
 
 ## 本地开发
 
@@ -155,7 +169,7 @@ npm.cmd run cli -- "https://www.instagram.com/p/Abc123/" "D:\图片\Instagram"
 │   ├── TODO.md               本地素材归档的开发清单
 │   ├── spec-v1.md            当前 v0.2 规格和验收标准
 │   ├── PRD-initial.md        早期 Chrome 扩展方案
-│   ├── screenshots/         v0.2.0 发布包的操作截图
+│   ├── screenshots/         v0.3.0 发布包的下载、导入和 OCR 截图
 │   │   ├── desktop-start.png
 │   │   ├── desktop-result.png
 │   │   └── desktop-retry.png
