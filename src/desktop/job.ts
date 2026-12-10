@@ -92,6 +92,10 @@ export function createDownloadJob(download: Download, publish: (update: JobUpdat
   }
 
   return {
+    // 由主进程恢复已经核对过的本地记录，保留原来的保存目录。
+    restore(post: PostLink, directory: string, session: DownloadSession): void {
+      latest = { post, directory, session };
+    },
     // 先验证链接和保存位置，再登记任务并启动下载。重复提交返回 false。
     start(link: string, directory: string): boolean {
       if (current || closing) return false;

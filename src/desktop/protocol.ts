@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+import type { ArchiveOverview } from "../archive/catalog.ts";
+import type { ImportResult } from "../archive/import.ts";
+import type { OcrSummary } from "../archive/ocr-index.ts";
 import type { DownloadStage } from "../diagnostics.ts";
 import type { DownloadProgress, DownloadResult } from "../downloader.ts";
 
@@ -26,12 +29,23 @@ export type DesktopUpdate =
 export interface DesktopApi {
   settings(): Promise<{ directory: string; version: string }>;
   chooseDirectory(): Promise<string | null>;
-  start(links: string): Promise<boolean>;
+  start(links: string, fresh?: boolean): Promise<boolean>;
   retry(index: number): Promise<boolean>;
   resume(): Promise<void>;
   cancel(): Promise<void>;
   skip(): Promise<void>;
   openFolder(index: number): Promise<void>;
+  archiveList(): Promise<ArchiveOverview>;
+  archivePending(): Promise<number>;
+  archiveContinue(): Promise<boolean>;
+  archiveImport(): Promise<ImportResult | null>;
+  archiveAddFolder(): Promise<boolean>;
+  archiveTags(id: string, tags: string): Promise<void>;
+  archiveRetry(id: string): Promise<boolean>;
+  archiveOpen(id: string, position?: number): Promise<void>;
+  archivePreview(id: string, position: number): Promise<string | null>;
+  archiveOcr(id: string): Promise<OcrSummary | null>;
+  archiveCancelOcr(): Promise<void>;
   subscribe(listener: (update: DesktopUpdate) => void): () => void;
 }
 

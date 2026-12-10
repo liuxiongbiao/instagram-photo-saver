@@ -526,3 +526,105 @@ footer {
     max-height: 70px;
   }
 }
+
+/* 素材库沿用下载界面的配色，列表和详情在窄窗口中都可以独立滚动。 */
+.fresh-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+.library-toolbar,
+.library-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.workspace > .library-toolbar {
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.library {
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.library h2,
+.library h3 {
+  margin: 0 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.library-filter {
+  margin-top: 10px;
+}
+
+.library label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.library input {
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  font: inherit;
+}
+
+.library ol {
+  margin: 6px 0 10px;
+  padding: 0;
+  max-height: 13rem;
+  overflow: auto;
+  list-style: none;
+}
+
+.library li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding-block: 3px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.library li button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.library button[aria-pressed="true"] {
+  color: white;
+  background: var(--forest);
+}
+
+#library-preview {
+  max-width: 100%;
+  max-height: 18rem;
+  object-fit: contain;
+}
+
+#library-origin {
+  overflow-wrap: anywhere;
+}
+
+.library-ocr-text {
+  flex: 1 1 100%;
+  color: var(--muted);
+}
+
+.library-ocr-text p {
+  margin: 5px 0 8px;
+  white-space: pre-wrap;
+}

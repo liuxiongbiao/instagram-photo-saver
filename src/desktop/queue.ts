@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { isAbsolute } from "node:path";
-import type { DownloadResult } from "../downloader.ts";
+import { resumableSession } from "../archive/reports.ts";
+import type { DownloadResult, DownloadSession } from "../downloader.ts";
+import type { PostLink } from "../media.ts";
 import { parsePostLink } from "../media.ts";
 import { createDownloadJob, type Download } from "./job.ts";
 import type { DesktopUpdate, JobUpdate } from "./protocol.ts";
@@ -25,7 +27,21 @@ function postLabel(link: string): string {
 }
 
 // 每条帖子各自保留下载任务及重试依据。前一条释放浏览器后才开始下一条。
-export function createDownloadQueue(download: Download, publish: (update: DesktopUpdate) => void) {
+export interface PendingQueue {
+  links: string[];
+  directory: string;
+}
+
+interface QueueOptions {
+  previous?: (post: PostLink, directory: string) => Promise<DownloadSession | undefined>;
+  remember?: (task: PendingQueue | null) => Promise<void>;
+}
+
+export function createDownloadQueue(
+  download: Download,
+  publish: (update: DesktopUpdate) => void,
+  options: QueueOptions = {},
+) {
   let entries: Entry[] = [];
   let active: Entry | undefined;
   let pending = Promise.resolve();
@@ -54,6 +70,15 @@ export function createDownloadQueue(download: Download, publish: (update: Deskto
     batch = isBatch;
     pending = Promise.resolve()
       .then(work)
+      .catch((error: unknown) => {
+        const entry = active ?? entries[0];
+        if (entry)
+          updateEntry(entry, {
+            phase: "error",
+            stage: "保存记录",
+            message: error instanceof Error ? error.message : "无法保存待处理队列。",
+          });
+      })
       .finally(() => {
         active = undefined;
         busy = false;
@@ -63,7 +88,16 @@ export function createDownloadQueue(download: Download, publish: (update: Deskto
   }
 
   // 按输入顺序等待每条任务收尾。单条校验失败只更新这一行，循环继续处理后续条目。
-  async function runEntries(directory: string): Promise<void> {
+  async function runEntries(directory: string, fresh: boolean, recover: boolean): Promise<void> {
+    // 只记录标准链接。故障退出后可以重放，其间已完成的帖子会由历史结果去重。
+    const links = entries.flatMap(({ link }) => {
+      try {
+        return [parsePostLink(link).url];
+      } catch {
+        return [];
+      }
+    });
+    if (links.length) await options.remember?.({ directory, links });
     for (const entry of entries) {
       if (closing) break;
       if (stopping) {
@@ -73,7 +107,26 @@ export function createDownloadQueue(download: Download, publish: (update: Deskto
       }
       active = entry;
       try {
-        entry.job.start(entry.link, directory);
+        const post = parsePostLink(entry.link);
+        const previous = fresh ? undefined : await options.previous?.(post, directory);
+        if (closing) break;
+        if (stopping) {
+          updateEntry(entry, { phase: "cancelled" });
+          continue;
+        }
+        if (previous) {
+          const retry = resumableSession(previous);
+          const { snapshot: _snapshot, ...result } = retry ?? previous;
+          entry.job.restore(post, directory, retry ?? previous);
+          if (recover && retry) entry.job.retry();
+          else
+            updateEntry(entry, {
+              phase: "result",
+              result: { ...result, existing: true, retryable: Boolean(retry) },
+            });
+        } else {
+          entry.job.start(entry.link, directory);
+        }
         await entry.job.wait();
       } catch (error) {
         updateEntry(entry, {
@@ -85,11 +138,12 @@ export function createDownloadQueue(download: Download, publish: (update: Deskto
         active = undefined;
       }
     }
+    if (!closing && !stopping && links.length) await options.remember?.(null);
   }
 
   return {
     // 保留单条非法链接的即时错误。多条输入里的非法链接由各自的队列条目报错。
-    start(input: string, directory: string): boolean {
+    start(input: string, directory: string, fresh = false, recover = false): boolean {
       if (busy || closing) return false;
       const links = input
         .split(/\r?\n/)
@@ -98,8 +152,23 @@ export function createDownloadQueue(download: Download, publish: (update: Deskto
       if (links.length <= 1) parsePostLink(links[0] ?? "");
       if (!isAbsolute(directory)) throw new Error("请选择有效的保存目录。");
       entries = links.map(newEntry);
-      begin(() => runEntries(directory), links.length > 1);
+      begin(() => runEntries(directory, fresh, recover), links.length > 1);
       publish({ phase: "submission", labels: links.map(postLabel) });
+      return true;
+    },
+    retryRecord(post: PostLink, directory: string, previous: DownloadSession): boolean {
+      if (busy || closing) return false;
+      const session = resumableSession(previous);
+      if (!session) return false;
+      const entry = newEntry(post.url, 0);
+      entry.job.restore(post, directory, session);
+      entries = [entry];
+      begin(async () => {
+        if (stopping || closing) return;
+        active = entry;
+        if (entry.job.retry()) await entry.job.wait();
+      });
+      publish({ phase: "submission", labels: [post.shortcode] });
       return true;
     },
     // 重试选中的历史条目，继续使用该条目的单帖任务和原保存目录。

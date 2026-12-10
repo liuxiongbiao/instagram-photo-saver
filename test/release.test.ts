@@ -25,10 +25,35 @@ test("stages an executable, project attribution and runtime notices without sour
   const destination = join(root, "release");
   // 混合放入应随包分发的文件和应排除的下载、会话及上游示例应用。
   const files = [
+    [
+      join(project, "package-lock.json"),
+      JSON.stringify({
+        packages: {
+          "": {},
+          "node_modules/playwright-core": {},
+          "node_modules/yauzl": {},
+          "node_modules/pend": {},
+          "node_modules/tesseract.js": {},
+          "node_modules/@tesseract.js-data/eng": {},
+          "node_modules/@tesseract.js-data/chi_sim": {},
+        },
+      }),
+    ],
     [join(project, "LICENSE"), "project license"],
     [join(project, "NOTICE"), "original author"],
     [join(project, "THIRD_PARTY_NOTICES"), "component notices"],
     [join(project, "node_modules", "playwright-core", "LICENSE"), "Playwright"],
+    [join(project, "node_modules", "yauzl", "LICENSE"), "yauzl license"],
+    [join(project, "node_modules", "pend", "LICENSE"), "pend license"],
+    [join(project, "node_modules", "tesseract.js", "LICENSE"), "OCR license"],
+    [
+      join(project, "node_modules", "@tesseract.js-data", "eng", "4.0.0_best_int", "eng.traineddata.gz"),
+      "English model",
+    ],
+    [
+      join(project, "node_modules", "@tesseract.js-data", "chi_sim", "4.0.0_best_int", "chi_sim.traineddata.gz"),
+      "Chinese model",
+    ],
     [join(project, "downloads", "photo.jpg"), "user photo"],
     [join(project, ".instagram-browser", "Cookies"), "user data"],
     [join(runtime, "electron.exe"), "Electron runtime"],
@@ -55,6 +80,20 @@ test("stages an executable, project attribution and runtime notices without sour
     "Playwright",
   );
   assert.deepEqual(await readdir(join(destination, "resources")), ["app"]);
+  for (const name of ["yauzl", "pend"]) {
+    assert.equal(
+      await readFile(join(destination, "resources", "app", "node_modules", name, "LICENSE"), "utf8"),
+      `${name} license`,
+    );
+  }
+  assert.equal(
+    await readFile(join(destination, "resources", "app", "ocr-models", "eng.traineddata.gz"), "utf8"),
+    "English model",
+  );
+  assert.equal(
+    await readFile(join(destination, "resources", "app", "ocr-models", "chi_sim.traineddata.gz"), "utf8"),
+    "Chinese model",
+  );
   const topLevel = await readdir(destination);
   assert.ok(!topLevel.includes("downloads") && !topLevel.includes(".instagram-browser"));
 });

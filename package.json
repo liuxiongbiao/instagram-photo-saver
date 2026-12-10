@@ -1,6 +1,6 @@
 {
   "name": "instagram-photo-saver",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Save Instagram post photos, animations, and videos to a local folder",
   "author": "liuxiongbiao",
   "license": "Apache-2.0",
@@ -21,11 +21,16 @@
     "typecheck": "node scripts/desktop.ts typecheck"
   },
   "dependencies": {
-    "playwright-core": "1.65.0"
+    "@tesseract.js-data/chi_sim": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "playwright-core": "1.65.0",
+    "tesseract.js": "7.0.0",
+    "yauzl": "3.4.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "@types/node": "^22.0.0",
+    "@types/yauzl": "3.4.0",
     "typescript": "^5.9.3"
   }
 }

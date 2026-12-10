@@ -6,7 +6,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <!-- 只允许加载同源脚本和样式。桌面页面通过预加载桥接请求主进程操作。 -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
     <title>Instagram 照片保存器</title>
     <link rel="stylesheet" href="./styles.css">
     <script type="module" src="./renderer.js"></script>
@@ -34,7 +34,47 @@
             <span id="directory" class="path">正在读取…</span>
             <button id="choose-folder" class="secondary" type="button" aria-label="更改保存位置">更改</button>
           </div>
+          <label class="fresh-option"><input id="fresh-download" type="checkbox"> 另存一份</label>
         </form>
+
+        <div class="library-toolbar">
+          <button id="library-toggle" class="secondary" type="button" aria-controls="library" aria-expanded="false">本地素材库</button>
+          <button id="library-pending" class="secondary" type="button" hidden>继续上次队列</button>
+        </div>
+
+        <section id="library" class="library" aria-labelledby="library-heading" hidden>
+          <div class="library-toolbar">
+            <h2 id="library-heading">本地素材库</h2>
+            <button id="library-import" class="primary" type="button">离线导入 ZIP</button>
+            <button id="library-add" class="secondary" type="button">添加归档目录</button>
+            <button id="library-refresh" class="secondary" type="button">刷新</button>
+            <button id="library-ocr-cancel" class="secondary" type="button" hidden>取消识别</button>
+          </div>
+          <div class="library-filter">
+            <label>搜索
+              <input id="library-search" type="search" placeholder="帖子链接、标题、标签或图片文字">
+            </label>
+            <label>日期 <input id="library-date" type="date"></label>
+          </div>
+          <p id="library-feedback" role="status"></p>
+          <p id="library-count" aria-live="polite"></p>
+          <ol id="library-results" aria-label="素材记录"></ol>
+          <article id="library-detail" hidden>
+            <h3 id="library-title">素材详情</h3>
+            <p id="library-origin"></p>
+            <form id="library-tag-form" class="library-toolbar">
+              <label>标签 <input id="library-tags" placeholder="用逗号分隔"></label>
+              <button class="secondary" type="submit">保存标签</button>
+            </form>
+            <div class="library-toolbar">
+              <button id="library-open" class="secondary" type="button">打开素材目录</button>
+              <button id="library-retry" class="secondary" type="button" hidden>补存缺少的项目</button>
+              <button id="library-ocr" class="secondary" type="button" hidden>离线识别图片文字</button>
+            </div>
+            <ol id="library-files" aria-label="本地文件"></ol>
+            <img id="library-preview" alt="" hidden>
+          </article>
+        </section>
 
         <section class="queue" id="queue" aria-labelledby="queue-title" hidden>
           <div class="queue-heading">

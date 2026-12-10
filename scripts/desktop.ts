@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { productName } from "../src/app-paths.ts";
 import {
-  copyPlaywright,
+  copyRuntimeDependencies,
   executableName,
   noticeFiles,
   releaseDirectory,
@@ -132,7 +132,7 @@ async function main(): Promise<void> {
     else if (action === "package") await makePackage(workspace, built);
     else {
       await build(workspace, built);
-      await copyPlaywright(root, built);
+      await copyRuntimeDependencies(root, built);
       if (action === "build") {
         console.log(`开发构建 ${built}`);
         keepBuild = true;

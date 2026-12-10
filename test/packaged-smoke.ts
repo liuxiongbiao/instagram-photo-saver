@@ -178,6 +178,8 @@ test("the packaged Windows desktop can retry a slide and continue a batch after 
     execFileSync("tar.exe", ["-xf", archive, "-C", testDirectory], { windowsHide: true });
     const appFiles = await readdir(join(testDirectory, windowsDirectory, "resources", "app"));
     assert.ok(!appFiles.includes("cli.js"));
+    const archiveFiles = await readdir(join(testDirectory, windowsDirectory, "resources", "app", "archive"));
+    assert.ok(archiveFiles.includes("ocr-worker.js"), "ZIP 缺少 OCR 的独立入口");
     // 准备测试专用的设置和照片目录，让发布包不接触用户的日常配置。
     const profile = join(testDirectory, "profile");
     const outputDirectory = join(testDirectory, "照片 归档");
@@ -255,7 +257,56 @@ test("the packaged Windows desktop can retry a slide and continue a batch after 
       const retried = JSON.parse(await readFile(reportFile, "utf8"));
       assert.equal(retried.items[2].status, "saved");
 
+      // 默认提交重复链接时读取本地记录。素材库用同一份真实记录展示已保存文件。
+      await input.fill(mixedPost);
+      await input.press("Enter");
+      await page.getByText(/这些是本地已有文件/).waitFor();
+      assert.equal((await waitForFixture(desktop, "opened")).albumReads, 3);
+      await page.getByRole("button", { name: "本地素材库" }).click();
+      await page.getByRole("searchbox", { name: "搜索" }).fill("PackagedMixed");
+      await page.getByRole("button", { name: "PackagedMixed", exact: true }).click();
+      await page.locator("#library-files").getByText("PackagedMixed_04.gif").waitFor();
+
+      // 用合成的官方格式 ZIP 走真实 IPC，覆盖随发布包携带的解压依赖和本地预览。
+      const exportName = "example-export";
+      const exportRoot = join(testDirectory, exportName);
+      const zip = join(testDirectory, "instagram-export.zip");
+      await mkdir(join(exportRoot, "your_instagram_activity", "content"), { recursive: true });
+      await mkdir(join(exportRoot, "media", "posts"), { recursive: true });
+      const ocrPhoto = await readFile(new URL("./fixtures/ocr-sample.png", import.meta.url));
+      await writeFile(join(exportRoot, "media", "posts", "photo.png"), ocrPhoto);
+      await writeFile(
+        join(exportRoot, "your_instagram_activity", "content", "posts_1.json"),
+        JSON.stringify([{ title: "Synthetic export", media: [{ uri: "media/posts/photo.png" }] }]),
+      );
+      execFileSync("tar.exe", ["-acf", zip, "-C", testDirectory, exportName], { windowsHide: true });
+      await desktop.evaluate(({ dialog }, exportPath) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [exportPath] });
+      }, zip);
+      await page.getByRole("button", { name: "离线导入 ZIP" }).click();
+      await page.getByText(/导入 1 条记录，新增 1 项/).waitFor();
+      await page.getByRole("searchbox", { name: "搜索" }).fill("Synthetic export");
+      await page.getByRole("button", { name: "Synthetic export", exact: true }).click();
+      await page.getByRole("button", { name: "预览", exact: true }).click();
+      await page.waitForFunction(() => {
+        const image = document.querySelector<HTMLImageElement>("#library-preview");
+        return image && !image.hidden && image.naturalWidth > 0;
+      });
+      // 打包后的 WASM 线程从自带的语言包读取数据，并把真实识别结果接入搜索。
+      await page.getByRole("button", { name: "离线识别图片文字" }).click();
+      const ocrFeedback = page.locator("#library-feedback");
+      await page
+        .getByRole("button", { name: "取消识别", exact: true })
+        .waitFor({ state: "hidden", timeout: 65_000 });
+      assert.match((await ocrFeedback.textContent()) ?? "", /识别到文字 1 张/);
+      await page.getByRole("searchbox", { name: "搜索" }).fill("ARCHIVE OCR 2026");
+      await page.getByRole("button", { name: "Synthetic export", exact: true }).waitFor();
+      await page.getByRole("searchbox", { name: "搜索" }).fill("本地文字归档");
+      await page.getByRole("button", { name: "Synthetic export", exact: true }).waitFor();
+      await page.getByRole("button", { name: "本地素材库" }).click();
+
       // 从真实界面一次提交三帖。中间帖返回 404，仍应保存最后一帖。
+      await page.getByRole("checkbox", { name: "另存一份" }).check();
       await input.fill([savedPost, deletedPost, mixedPost].join("\n"));
       await input.press("Enter");
       await page.getByText("已处理 3 / 3 条帖子", { exact: true }).waitFor({ timeout: 20_000 });

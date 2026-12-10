@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createHash, randomUUID } from "node:crypto";
-import { constants, createWriteStream } from "node:fs";
-import { copyFile, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { constants, createReadStream, createWriteStream } from "node:fs";
+import { copyFile, lstat, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -26,7 +26,7 @@ export type DownloadItem = { position: number } & (
 // 保存已识别位置及媒体指纹，供重读原帖时比较顺序和对应关系。
 interface AlbumSnapshot {
   shortcode: string;
-  positions: { position: number; identity: string }[];
+  positions: { position: number; identity: string; kind?: Media["kind"] }[];
 }
 
 // 最终结果包含实际写盘的文件、其中的视频数量、失败位置与轮播完整性说明。
@@ -39,6 +39,8 @@ export interface DownloadResult {
   failures: { position: number; reason: string }[];
   incomplete?: string;
   recordError?: ReturnType<typeof describeFailure>;
+  existing?: boolean;
+  retryable?: boolean;
 }
 
 // 重试依据留在主进程。界面和保存记录只需要用户看得懂的逐项结果。
@@ -161,6 +163,20 @@ async function createPostDirectory(output: string, shortcode: string): Promise<s
   }
 }
 
+async function fileDigest(path: string, signal?: AbortSignal): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const bytes of createReadStream(path, { signal })) hash.update(bytes);
+  return hash.digest("hex");
+}
+
+// 文件落盘与写入报告之间可能中断。重试只认可与本次媒体字节一致的旧文件。
+async function sameLocalMedia(temporary: string, filename: string, signal?: AbortSignal): Promise<boolean> {
+  const existing = await lstat(filename);
+  if (!existing.isFile() || existing.size !== (await stat(temporary)).size) return false;
+  const [left, right] = await Promise.all([fileDigest(temporary, signal), fileDigest(filename, signal)]);
+  return left === right;
+}
+
 // 先写入同目录的临时文件。重试使用独占复制，保护用户后来放入的同名文件。
 async function saveFile(
   filename: string,
@@ -182,15 +198,23 @@ async function saveFile(
       await writeFile(temporary, bytes, { flag: "wx", signal });
     }
     signal?.throwIfAborted();
-    if (exclusive) await copyFile(temporary, filename, constants.COPYFILE_EXCL);
-    else await rename(temporary, filename);
+    if (exclusive) {
+      try {
+        await copyFile(temporary, filename, constants.COPYFILE_EXCL);
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+        if (!(await sameLocalMedia(temporary, filename, signal).catch(() => false))) throw error;
+      }
+    } else {
+      await rename(temporary, filename);
+    }
   } finally {
     await rm(temporary, { force: true }).catch(() => undefined);
   }
 }
 
 // 从逐项结果汇总进度和最终文件列表，避免计数与实际文件状态不一致。
-function summarize(items: DownloadItem[]): Pick<DownloadResult, "saved" | "savedVideos" | "failures"> {
+export function summarize(items: DownloadItem[]): Pick<DownloadResult, "saved" | "savedVideos" | "failures"> {
   const saved: string[] = [];
   const failures: DownloadResult["failures"] = [];
   let savedVideos = 0;
@@ -241,11 +265,12 @@ function retryTargets(previous: DownloadSession, post: PostLink, album: Album): 
 // 保存记录用相对文件名，复制整个帖子目录后仍可以核对照片。
 async function saveReport(directory: string, result: Ledger, post: PostLink, version?: string): Promise<void> {
   const record = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     version,
     post: post.url,
     expectedTotal: result.expectedTotal ?? null,
     incomplete: result.incomplete,
+    snapshot: result.snapshot,
     items: result.items.map((item) =>
       item.status === "saved" ? { ...item, filename: basename(item.filename) } : item,
     ),
@@ -354,7 +379,11 @@ export async function downloadPost(
         items: Array.from({ length: count }, (_, index) => ({ position: index + 1, status: "unverified" })),
         snapshot: {
           shortcode: post.shortcode,
-          positions: album.items.map(({ position, media }) => ({ position, identity: identity(media) })),
+          positions: album.items.map(({ position, media }) => ({
+            position,
+            identity: identity(media),
+            kind: media.kind,
+          })),
         },
       };
       signal?.throwIfAborted();
@@ -365,6 +394,9 @@ export async function downloadPost(
 
     keepReport = true;
     const directory = result.directory;
+    // 硬退出前已经处理的位置也能在下一次启动时读到。最终写入会报告保存记录失败。
+    const checkpoint = () => saveReport(directory, result, post, version).catch(() => undefined);
+    await checkpoint();
     // 重试的进度总量只覆盖目标失败项，已保存数量仍反映该帖累计结果。
     const report = (processed: number) => {
       const { saved, failures } = summarize(result.items);
@@ -398,6 +430,7 @@ export async function downloadPost(
             : describeFailure(error, stage);
         result.items[position - 1] = { position, status: "failed", kind: media.kind, ...issue };
       }
+      await checkpoint();
       report(index + 1);
     }
   } catch (error) {

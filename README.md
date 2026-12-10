@@ -4,16 +4,16 @@
 
 A Windows desktop app for saving photos, animations, and videos from Instagram posts and Reels in their original order.
 
-[下载和使用](#下载和使用) · [保存结果与重试](#保存结果与重试) · [在 PyCharm 中运行](#在-pycharm-中运行) · [项目结构](#项目结构) · [测试与发布](#测试与发布)
+[下载和使用](#下载和使用) · [保存结果与重试](#保存结果与重试) · [本地素材库](#本地素材库) · [在 PyCharm 中运行](#在-pycharm-中运行) · [项目结构](#项目结构) · [测试与发布](#测试与发布)
 
 ## 下载和使用
 
-需要 **Windows x64**，并安装 Chrome 或 Edge。发布包内含 Electron，完整解压后即可运行。
+需要 **Windows x64**。从 Instagram 链接保存媒体时需要 Chrome 或 Edge。发布包内含 Electron，完整解压后即可运行。
 
 ### 下载并启动
 
-1. 获取 `Instagram-Photo-Saver-v0.2.1-windows-x64.zip`。有正式版本时可在仓库的 **Releases** 下载，也可以在本机[打包](#打包与发布)。如果从 **Actions → Windows validation** 下载，先解开构建产物的外层压缩包，取出带版本号的 ZIP。
-2. 完整解压，双击解压目录里的 `Instagram Photo Saver.exe`。从旧版升级时，先关闭旧窗口，再从新版目录启动。窗口底部应显示 `v0.2.1`。从这个版本起，工具会启用 Chrome 和 Edge 的 Chromium 沙盒。
+1. 获取 `Instagram-Photo-Saver-v0.3.0-windows-x64.zip`。发布后可在仓库的 **Releases** 下载，也可以在本机[打包](#打包与发布)。如果从 **Actions → Windows validation** 下载，先解开构建产物的外层压缩包，取出带版本号的 ZIP。
+2. 完整解压，双击解压目录里的 `Instagram Photo Saver.exe`。从旧版升级时，先关闭旧窗口，再从新版目录启动。窗口底部应显示 `v0.3.0`。
 
 ### 图文使用步骤
 
@@ -53,9 +53,19 @@ Instagram Photo Saver/
 
 ![测试中第 3 项下载失败，其他位置已保存，结果区显示重试失败项按钮](docs/screenshots/desktop-retry.png)
 
-如果原帖已修改，或原位置无法核对，程序会说明原因并保留上次结果。重新提交整条链接会新建结果目录，例如 `post-Abc123-2`。如果只缺少少数媒体，先从当前结果重试。
+如果原帖已修改，或原位置无法核对，程序会说明原因并保留上次结果。只缺少少数媒体时，可直接从当前结果重试。
 
 反馈保存问题时，请提供窗口底部的版本、界面显示的失败阶段，以及可分享的失败项编号和错误信息。
+
+## 本地素材库
+
+点击「本地素材库」可以查看以前的下载，按帖子链接、归档日期、标题或标签搜索，并预览照片、打开视频。以前保存在其他位置的帖子，可通过「添加归档目录」重新索引。重复提交会显示当前保存目录里已有的文件，勾选「另存一份」会建立新目录。
+
+上次队列未结束时，重新打开程序后可以点击「继续上次队列」。有原帖媒体指纹的记录支持在原目录补存。旧版保存记录可以查看，补存需要能核对原位置。
+
+「离线导入 ZIP」支持 Instagram 账户中心下载的 **JSON 格式**导出包。分卷可一次选中多个 ZIP。程序在本机读取帖子和 Reels 索引，只复制索引引用的受支持媒体。选择同一导出包可以修补缺失项。开发任务和验收标准见 [TODO](docs/TODO.md)。
+
+在素材库选中一条记录，点击「离线识别图片文字」。程序会用自带的简体中文和英文语言包识别这条记录的图片。识别后的文字可在文件旁展开，也可直接输入搜索框。索引保存在本机，重启后仍可搜索。刷新后，被替换或移走的图片不再沿用旧文字。识别时可以取消，已完成的结果会保留。
 
 ## 本地开发
 
@@ -90,7 +100,7 @@ npm.cmd run cli -- "https://www.instagram.com/p/Abc123/" "D:\图片\Instagram"
 | 本地应用数据 | `%LOCALAPPDATA%\Instagram Photo Saver Dev` | `%LOCALAPPDATA%\Instagram Photo Saver` |
 | 默认保存位置 | 开发版数据目录下的 `photos` | Windows 下载目录下的 `Instagram Photo Saver` |
 
-桌面版的设置和浏览器会话随版本使用各自的应用数据目录。命令行复用开发版的浏览器会话。开发编译和测试使用系统临时目录，`npm.cmd run build` 会打印保留的临时构建路径。`out/` 是旧版构建目录，当前 ZIP 的默认位置见[打包与发布](#打包与发布)。
+开发版和发布版分别保存设置和浏览器会话。命令行复用开发版的浏览器会话。开发编译和测试使用系统临时目录，`npm.cmd run build` 会打印保留的临时构建路径。本地可以把发布产物放在 Git 忽略的 `out/` 下。
 
 ## 项目结构
 
@@ -104,11 +114,20 @@ npm.cmd run cli -- "https://www.instagram.com/p/Abc123/" "D:\图片\Instagram"
 │   │   ├── preload.cts       向界面暴露约定好的主进程接口
 │   │   ├── protocol.ts       IPC 接口、任务状态和进度类型
 │   │   ├── renderer.ts       接收链接，渲染队列、进度和结果
+│   │   ├── library-ui.ts     素材库、搜索、标签和图片预览
 │   │   ├── index.html        桌面窗口结构
 │   │   ├── styles.css        桌面窗口样式
 │   │   ├── queue.ts          按顺序执行链接，保留每帖的结果
 │   │   ├── job.ts            管理单帖任务、登录等待、取消和重试
 │   │   └── preferences.ts    读取和写入保存目录设置
+│   ├── archive/
+│   │   ├── catalog.ts       下载历史、标签和待处理队列
+│   │   ├── import.ts        读取 Instagram ZIP 并归档媒体
+│   │   ├── ocr-engine.ts    启动和停止离线识别线程
+│   │   ├── ocr-worker.ts    使用本地语言包识别图片
+│   │   ├── ocr-index.ts     保存识别文字并校验图片是否变化
+│   │   ├── reports.ts       检查本地报告并恢复可核对的媒体
+│   │   └── search.ts        筛选本地素材记录
 │   ├── cli.ts                命令行入口
 │   ├── browser.ts            启动 Chrome 或 Edge，管理专用会话
 │   ├── downloader.ts         下载、写盘、记录结果和重试失败项
@@ -121,8 +140,11 @@ npm.cmd run cli -- "https://www.instagram.com/p/Abc123/" "D:\图片\Instagram"
 │   ├── distribution.ts       定义发布包名称、输出位置和目录结构
 │   └── electron-runtime.ts   下载、校验和缓存 Electron
 ├── test/
+│   ├── archive.test.ts           本地记录、恢复、搜索和导入测试
 │   ├── browser.test.ts           Chrome 与 Edge 启动时的沙盒选项测试
 │   ├── downloader.test.ts        媒体识别、下载与保存结果测试
+│   ├── ocr.test.ts               OCR、搜索索引和取消测试
+│   ├── fixtures/ocr-sample.png    人工生成的中英文辨识样例
 │   ├── desktop-workflow.test.ts  单帖任务流程测试
 │   ├── desktop-queue.test.ts     多链接队列测试
 │   ├── desktop-ui.test.ts        窗口输入、结果展示和打开目录测试
@@ -130,6 +152,7 @@ npm.cmd run cli -- "https://www.instagram.com/p/Abc123/" "D:\图片\Instagram"
 │   ├── packaged-smoke.ts         解压后的发布版启动与下载测试
 │   └── media-fixtures.ts         模拟帖子、媒体和网络故障
 ├── docs/
+│   ├── TODO.md               本地素材归档的开发清单
 │   ├── spec-v1.md            当前 v0.2 规格和验收标准
 │   ├── PRD-initial.md        早期 Chrome 扩展方案
 │   ├── screenshots/         v0.2.0 发布包的操作截图
@@ -179,11 +202,11 @@ npm.cmd run package:win
 npm.cmd run test:packaged
 ```
 
-打包默认写入 `%TEMP%\instagram-photo-saver\releases`，v0.2.1 的文件为 `Instagram-Photo-Saver-v0.2.1-windows-x64.zip` 和同名的 `.zip.sha256` 校验文件。可在运行前设置 `$env:INS_RELEASE_DIR` 指定输出目录。若要验证一份已下载的 ZIP，将该变量指向 ZIP 和校验文件所在的目录，再运行 `npm.cmd run test:packaged`。
+打包默认写入 `%TEMP%\instagram-photo-saver\releases`。v0.3.0 的文件为 `Instagram-Photo-Saver-v0.3.0-windows-x64.zip` 和同名的 `.zip.sha256` 校验文件。可在运行前设置 `$env:INS_RELEASE_DIR` 指定输出目录，例如 `(Join-Path $PWD 'out')`。若要验证一份已下载的 ZIP，将该变量指向 ZIP 和校验文件所在的目录，再运行 `npm.cmd run test:packaged`。
 
 [`Windows validation`](.github/workflows/windows.yml) 在 GitHub Actions 中运行检查、全量常规测试、打包和发布包测试，并将 ZIP 和 SHA-256 文件上传为 `Instagram-Photo-Saver-Windows-x64` 构建产物。正式发布时，将这两个文件作为对应版本的 **GitHub Release** 附件上传。源码提交保留源码、测试、配置、锁文件、文档和许可文件。
 
-发布包测试会核对 SHA-256、启动解压后的程序，并用合成帖子验证写盘、失败项补存和队列继续执行。公开发布前，用一台未配置过项目的 Windows x64 电脑从下载 ZIP 开始走完流程。用获授权的真实帖子分别验收单图、混合轮播、动图、Reel、登录恢复和失败项补存，抽查已保存的视频能否正常播放。
+发布包测试会核对 SHA-256、启动解压后的程序，并用合成帖子验证写盘、失败项补存和队列继续执行。测试也会导入合成素材，验证英文和简体中文字的离线识别与搜索。公开发布前，用一台未配置过项目的 Windows x64 电脑从下载 ZIP 开始走完流程。用获授权的真实帖子分别验收单图、混合轮播、动图、Reel、登录恢复和失败项补存，抽查已保存的视频能否正常播放。
 
 ## 许可与署名
 

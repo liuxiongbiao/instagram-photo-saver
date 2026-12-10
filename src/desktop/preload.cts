@@ -10,13 +10,24 @@ const { contextBridge, ipcRenderer } = require("electron") as typeof import("ele
 const api: DesktopApi = {
   settings: () => ipcRenderer.invoke("desktop:settings"),
   chooseDirectory: () => ipcRenderer.invoke("desktop:choose-directory"),
-  start: (link) => ipcRenderer.invoke("desktop:start", link),
+  start: (link, fresh) => ipcRenderer.invoke("desktop:start", link, fresh),
   retry: (index) => ipcRenderer.invoke("desktop:retry", index),
   resume: () => ipcRenderer.invoke("desktop:resume"),
   cancel: () => ipcRenderer.invoke("desktop:cancel"),
   skip: () => ipcRenderer.invoke("desktop:skip"),
   // 文件夹路径由主进程根据条目索引查找。
   openFolder: (index) => ipcRenderer.invoke("desktop:open-folder", index),
+  archiveList: () => ipcRenderer.invoke("archive:list"),
+  archivePending: () => ipcRenderer.invoke("archive:pending"),
+  archiveContinue: () => ipcRenderer.invoke("archive:continue"),
+  archiveImport: () => ipcRenderer.invoke("archive:import"),
+  archiveAddFolder: () => ipcRenderer.invoke("archive:add-folder"),
+  archiveTags: (id, tags) => ipcRenderer.invoke("archive:tags", id, tags),
+  archiveRetry: (id) => ipcRenderer.invoke("archive:retry", id),
+  archiveOpen: (id, position) => ipcRenderer.invoke("archive:open", id, position),
+  archivePreview: (id, position) => ipcRenderer.invoke("archive:preview", id, position),
+  archiveOcr: (id) => ipcRenderer.invoke("archive:ocr", id),
+  archiveCancelOcr: () => ipcRenderer.invoke("archive:cancel-ocr"),
   // 转发任务数据，并返回取消订阅的函数。
   subscribe(listener) {
     const forward = (_event: Electron.IpcRendererEvent, update: DesktopUpdate) => listener(update);

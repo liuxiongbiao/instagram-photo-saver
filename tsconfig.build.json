@@ -5,5 +5,5 @@
     "rewriteRelativeImportExtensions": true,
     "rootDir": "src"
   },
-  "include": ["src/desktop"]
+  "include": ["src/desktop", "src/archive/ocr-worker.ts"]
 }

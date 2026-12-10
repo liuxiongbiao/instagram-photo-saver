@@ -12,3 +12,22 @@ https://github.com/microsoft/playwright
 Copyright (c) Microsoft Corporation. Its Apache-2.0 LICENSE, NOTICE,
 ThirdPartyNotices.txt, and dependency notices are included in
 resources/app/node_modules/playwright-core/ in the Windows distribution.
+
+yauzl
+https://github.com/thejoshwolfe/yauzl
+The MIT license is included in resources/app/node_modules/yauzl/LICENSE.
+
+pend
+https://github.com/andrewrk/node-pend
+The MIT license is included in resources/app/node_modules/pend/LICENSE.
+
+Tesseract.js and Tesseract.js-core
+https://github.com/naptha/tesseract.js
+The bundled OCR engine and its dependencies retain their license files
+in resources/app/node_modules/. Tesseract.js is licensed under Apache-2.0.
+
+Tesseract English and Simplified Chinese recognition models
+https://github.com/naptha/tessdata
+https://github.com/tesseract-ocr/tessdata_best
+The int8 LSTM models from @tesseract.js-data are included in
+resources/app/ocr-models/. The upstream models are licensed under Apache-2.0.

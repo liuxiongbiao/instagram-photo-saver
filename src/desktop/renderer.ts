@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { DownloadItem, DownloadResult } from "../downloader.ts";
+import { setupLibrary } from "./library-ui.ts";
 import type { DesktopUpdate, JobUpdate } from "./protocol.ts";
 
 // 按 HTML 元素的 ID 绑定控件。缺少必需控件时立即指出对应 ID。
@@ -18,6 +19,7 @@ const save = element<HTMLButtonElement>("save");
 const chooseFolder = element<HTMLButtonElement>("choose-folder");
 const directory = element<HTMLElement>("directory");
 const status = element<HTMLElement>("status");
+const freshDownload = element<HTMLInputElement>("fresh-download");
 const statusTitle = element<HTMLElement>("status-title");
 const statusDetail = element<HTMLElement>("status-detail");
 const resultTotal = element<HTMLParagraphElement>("result-total");
@@ -35,6 +37,7 @@ const queueStatus = element<HTMLParagraphElement>("queue-status");
 const queueList = element<HTMLOListElement>("queue-list");
 // 主进程操作通过 preload 暴露的接口调用，busy 在界面侧防止重复提交。
 const api = window.photoSaver;
+const library = setupLibrary(api);
 let busy = false;
 let version = "";
 let currentResult: DownloadResult | undefined;
@@ -67,6 +70,8 @@ function setBusy(value: boolean): void {
   input.readOnly = value;
   save.disabled = value;
   chooseFolder.disabled = value;
+  freshDownload.disabled = value;
+  library.busy(value);
 }
 
 // 清空详情区的临时内容。各帖的历史结果仍由队列条目保留，切回来时重新显示。
@@ -101,7 +106,7 @@ function displayItems(result?: DownloadResult): void {
   clearResult();
   currentResult = result;
   if (!result) return;
-  retry.hidden = busy || !result.directory || result.failures.length === 0;
+  retry.hidden = busy || !result.directory || result.retryable === false || result.failures.length === 0;
   openFolder.hidden = !result.directory;
   resultTotal.textContent =
     result.expectedTotal === undefined ? "预期总数待确认" : `预期共 ${result.expectedTotal} 项`;
@@ -141,6 +146,9 @@ function showResult(result: DownloadResult): void {
   const hasProblems = Boolean(result.incomplete || result.failures.length || result.recordError);
   const title = count > 0 ? `已保存 ${savedLabel(result)}` : "未保存文件";
   const details = [result.incomplete];
+  if (result.existing) details.push("这些是本地已有文件。需要重新保存时可选择「另存一份」。");
+  if (result.existing && result.retryable === false && result.failures.length)
+    details.push("旧记录缺少媒体指纹，无法核对原位置。");
   if (result.failures.length) details.push(`${result.failures.length} 项下载失败。`);
   if (result.recordError) details.push(diagnostic(result.recordError.stage, result.recordError.reason));
 
@@ -325,12 +333,14 @@ function receive(event: DesktopUpdate): void {
     stopping = false;
     setBusy(false);
     viewEntry(selected);
+    library.refresh();
   }
 }
 
 // 启动界面时订阅任务更新、聚焦链接输入框并读取已保存的目录设置。
 api.subscribe(receive);
 input.focus();
+library.refresh();
 void api
   .settings()
   .then((settings) => {
@@ -350,7 +360,7 @@ form.addEventListener("submit", (event) => {
   clearResult();
   setStatus("正在读取帖子", "", "working");
   void api
-    .start(input.value.trim())
+    .start(input.value.trim(), freshDownload.checked)
     .then((started) => {
       if (!started) {
         setBusy(false);

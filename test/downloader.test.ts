@@ -606,6 +606,21 @@ test("does not replace a file placed in the original directory before retry", as
   );
 });
 
+test("recognizes an identical file left by an interruption before the report was updated", async (t) => {
+  const initial = await fixture(t, embeddedPhotos([0, 1, 2]), 2);
+  const before = await downloadPost(initial.page, post, initial.output);
+  assert(before.directory);
+  const refreshed = await fixture(t, embeddedPhotos([0, 1, 2]));
+  const successful = await downloadPost(refreshed.page, post, refreshed.output);
+  const bytes = await readFile(successful.saved[2]);
+  const original = join(before.directory, "MockPost_03.png");
+  await writeFile(original, bytes);
+  const after = await downloadPost(refreshed.page, post, refreshed.output, { retry: before });
+  assert.deepEqual(after.failures, []);
+  assert.deepEqual(after.saved, [before.saved[0], before.saved[1], original]);
+  assert.deepEqual(await readFile(original), bytes);
+});
+
 // 中间一张图失败时，后续照片继续保存，且进度区分已处理、已保存和失败数。
 test("continues after a CDN failure and reports progress after each item is processed", async (t) => {
   const inline = {

@@ -16,9 +16,17 @@ test("pasting a link and pressing Enter saves once and opens the resulting folde
     readAsset("styles.css"),
     readAsset("renderer.ts"),
   ]);
-  const renderer = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext },
-  }).outputText;
+  const compile = (text: string) =>
+    ts.transpileModule(text, {
+      compilerOptions: {
+        target: ts.ScriptTarget.ES2023,
+        module: ts.ModuleKind.ESNext,
+        rewriteRelativeImportExtensions: true,
+      },
+    }).outputText;
+  const renderer = compile(source);
+  const library = compile(await readAsset("library-ui.ts"));
+  const search = compile(await readFile(new URL("../src/archive/search.ts", import.meta.url), "utf8"));
   const browser = await chromium.launch({ channel: "chrome" }).catch(() => chromium.launch({ channel: "msedge" }));
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -45,6 +53,7 @@ test("pasting a link and pressing Enter saves once and opens the resulting folde
       recordRetry(): Promise<void>;
       update?: (event: DesktopUpdate) => void;
     };
+    let indexed = false;
     window.photoSaver = {
       settings: async () => ({ directory: "D:\\Instagram Photos", version: "0.1.0" }),
       chooseDirectory: async () => "D:\\My Photos",
@@ -67,6 +76,43 @@ test("pasting a link and pressing Enter saves once and opens the resulting folde
       },
       skip: async () => undefined,
       openFolder: () => fixture.recordOpenFolder(),
+      archiveList: async () => ({
+        pending: 0,
+        entries: [
+          {
+            id: "fixture",
+            title: "归档样本",
+            post: "https://www.instagram.com/p/Example/",
+            source: "download" as const,
+            date: "2026-01-01T00:00:00.000Z",
+            tags: ["旅行"],
+            missing: 0,
+            resumable: false,
+            files: [
+              {
+                position: 1,
+                name: "sample.png",
+                kind: "image" as const,
+                text: indexed ? "图片文字样例" : undefined,
+              },
+            ],
+          },
+        ],
+      }),
+      archivePending: async () => 0,
+      archiveContinue: async () => false,
+      archiveImport: async () => null,
+      archiveAddFolder: async () => false,
+      archiveTags: async () => undefined,
+      archiveRetry: async () => false,
+      archiveOpen: async () => undefined,
+      archivePreview: async () =>
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC",
+      archiveOcr: async () => {
+        indexed = true;
+        return { recognized: 1, blank: 0, cached: 0, failed: 0 };
+      },
+      archiveCancelOcr: async () => undefined,
       subscribe: (update) => {
         fixture.update = update;
         return () => {
@@ -81,12 +127,29 @@ test("pasting a link and pressing Enter saves once and opens the resulting folde
     if (path === "/") return route.fulfill({ contentType: "text/html", body: html });
     if (path === "/styles.css") return route.fulfill({ contentType: "text/css", body: css });
     if (path === "/renderer.js") return route.fulfill({ contentType: "text/javascript", body: renderer });
+    if (path === "/library-ui.js") return route.fulfill({ contentType: "text/javascript", body: library });
+    if (path === "/archive/search.js") return route.fulfill({ contentType: "text/javascript", body: search });
     return route.abort();
   });
   await page.goto("https://desktop.test/");
   await page.getByText("D:\\Instagram Photos", { exact: true }).waitFor();
   await page.getByRole("button", { name: "更改" }).click();
   await page.getByText("D:\\My Photos", { exact: true }).waitFor();
+
+  // 下载和导入都能通过同一个素材库查找。筛选后可以查看单张照片。
+  await page.getByRole("button", { name: "本地素材库" }).click();
+  await page.getByRole("button", { name: "归档样本", exact: true }).waitFor();
+  await page.getByRole("searchbox", { name: "搜索" }).fill("未知标签");
+  await page.getByText("未找到素材记录").waitFor();
+  await page.getByRole("searchbox", { name: "搜索" }).fill("Example 旅行");
+  await page.getByRole("button", { name: "归档样本", exact: true }).click();
+  await page.getByRole("button", { name: "预览", exact: true }).click();
+  await page.getByRole("img", { name: "sample.png" }).waitFor();
+  await page.getByRole("button", { name: "离线识别图片文字" }).click();
+  await page.getByText(/识别到文字 1 张/).waitFor();
+  await page.getByRole("searchbox", { name: "搜索" }).fill("图片文字样例");
+  await page.getByRole("button", { name: "归档样本", exact: true }).waitFor();
+  await page.getByRole("button", { name: "本地素材库" }).click();
 
   // 连续按回车，确认下载入口只被调用一次。
   const input = page.getByRole("textbox", { name: "帖子链接" });
