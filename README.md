@@ -12,8 +12,8 @@ A Windows desktop app for saving photos, animations, and videos from Instagram p
 
 ### 下载并启动
 
-1. 获取 `Instagram-Photo-Saver-v0.3.0-windows-x64.zip`。发布后可在仓库的 **Releases** 下载，也可以在本机[打包](#打包与发布)。如果从 **Actions → Windows validation** 下载，先解开构建产物的外层压缩包，取出带版本号的 ZIP。
-2. 完整解压，双击解压目录里的 `Instagram Photo Saver.exe`。从旧版升级时，先关闭旧窗口，再从新版目录启动。窗口底部应显示 `v0.3.0`。
+1. 获取 `Instagram-Photo-Saver-v0.3.1-windows-x64.zip`。发布后可在仓库的 **Releases** 下载，也可以在本机[打包](#打包与发布)。如果从 **Actions → Windows validation** 下载，先解开构建产物的外层压缩包，取出带版本号的 ZIP。
+2. 完整解压，双击解压目录里的 `Instagram Photo Saver.exe`。从旧版升级时，先关闭旧窗口，再从新版目录启动。窗口底部应显示 `v0.3.1`。
 
 ### 图文使用步骤
 
@@ -35,7 +35,7 @@ A Windows desktop app for saving photos, animations, and videos from Instagram p
 
 发布版默认保存到 Windows 下载目录下的 `Instagram Photo Saver`。点击「更改」可以选择其他位置，程序会记住你的选择。每帖有独立目录，文件名里的数字对应原帖位置。
 
-开发版的新照片和动图按帖子发布时间命名，例如 `12月10日-1.jpg`。程序会读取原帖的元数据和页面日期，并按电脑本地时区换算。只有无法核实原帖日期时，文件名才会显示「日期未知」。一个混合轮播的保存结果可能如下。
+从 v0.3.1 起，新保存的照片和动图按帖子发布时间命名，例如 `12月10日-1.jpg`。程序会读取原帖的元数据和页面日期，并按电脑本地时区换算。只有无法核实原帖日期时，文件名才会显示「日期未知」。一个混合轮播的保存结果可能如下。
 
 ```text
 Instagram Photo Saver/
@@ -218,7 +218,7 @@ npm.cmd run package:win
 npm.cmd run test:packaged
 ```
 
-打包默认写入 `%TEMP%\instagram-photo-saver\releases`。v0.3.0 的文件为 `Instagram-Photo-Saver-v0.3.0-windows-x64.zip` 和同名的 `.zip.sha256` 校验文件。可在运行前设置 `$env:INS_RELEASE_DIR` 指定输出目录，例如 `(Join-Path $PWD 'out')`。若要验证一份已下载的 ZIP，将该变量指向 ZIP 和校验文件所在的目录，再运行 `npm.cmd run test:packaged`。
+打包默认写入 `%TEMP%\instagram-photo-saver\releases`。v0.3.1 的文件为 `Instagram-Photo-Saver-v0.3.1-windows-x64.zip` 和同名的 `.zip.sha256` 校验文件。可在运行前设置 `$env:INS_RELEASE_DIR` 指定输出目录，例如 `(Join-Path $PWD 'out')`。若要验证一份已下载的 ZIP，将该变量指向 ZIP 和校验文件所在的目录，再运行 `npm.cmd run test:packaged`。
 
 [`Windows validation`](.github/workflows/windows.yml) 在 GitHub Actions 中运行检查、全量常规测试、打包和发布包测试，并将 ZIP 和 SHA-256 文件上传为 `Instagram-Photo-Saver-Windows-x64` 构建产物。正式发布时，将这两个文件作为对应版本的 **GitHub Release** 附件上传。源码提交保留源码、测试、配置、锁文件、文档和许可文件。
 
