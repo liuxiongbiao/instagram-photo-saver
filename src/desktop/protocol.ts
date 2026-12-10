@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 约定 Electron 主进程、预加载层和页面之间的接口与消息类型。
 import type { ArchiveOverview } from "../archive/catalog.ts";
 import type { ImportResult } from "../archive/import.ts";
 import type { OcrSummary } from "../archive/ocr-index.ts";

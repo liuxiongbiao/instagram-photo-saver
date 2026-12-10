@@ -11,6 +11,7 @@
   },
   "scripts": {
     "start": "node scripts/desktop.ts start",
+    "web": "node src/web/index.ts",
     "cli": "node src/cli.ts",
     "lint": "biome check src scripts test",
     "format": "biome check --write src scripts test",
@@ -23,14 +24,17 @@
   "dependencies": {
     "@tesseract.js-data/chi_sim": "1.0.0",
     "@tesseract.js-data/eng": "1.0.0",
+    "fflate": "0.8.4",
     "playwright-core": "1.65.0",
     "tesseract.js": "7.0.0",
-    "yauzl": "3.4.0"
+    "yauzl": "3.4.0",
+    "yazl": "3.3.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "@types/node": "^22.0.0",
     "@types/yauzl": "3.4.0",
+    "@types/yazl": "3.3.1",
     "typescript": "^5.9.3"
   }
 }

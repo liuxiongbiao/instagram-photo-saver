@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 解析 Instagram 链接、发布时间和媒体元数据，统一图片与视频表示。
+import { canonicalPostUrl } from "./archive/export-format.mjs";
+
 // 图片有直接地址。视频可能只识别出类型和位置，缺少完整文件时由下载器记录失败。
 export type Media = ({ kind: "image"; url: string } | { kind: "video"; url?: string }) & { id?: string };
 
@@ -12,22 +15,12 @@ export interface PostLink {
 
 // 验证帖子链接，并把域名、路径和附加参数统一成标准地址。
 export function parsePostLink(input: string): PostLink {
-  const url = URL.parse(input.trim());
-  const match = url && /^\/(?:[\w.]+\/)?(p|reels?)\/([\w-]{1,64})\/?$/.exec(url.pathname);
-  if (
-    url?.protocol !== "https:" ||
-    url.port ||
-    url.username ||
-    url.password ||
-    !["instagram.com", "www.instagram.com", "m.instagram.com"].includes(url.hostname) ||
-    !match
-  ) {
+  const url = canonicalPostUrl(input);
+  if (!url) {
     throw new Error("请输入 Instagram 帖子或 Reel 的 HTTPS 链接，例如 https://www.instagram.com/p/帖子短码/。");
   }
 
-  const shortcode = match[2];
-  const type = match[1] === "p" ? "p" : "reel";
-  return { shortcode, url: `https://www.instagram.com/${type}/${shortcode}/` };
+  return { shortcode: url.split("/")[4], url };
 }
 
 // 按短码比较当前页面和目标帖，便于识别登录跳转或其他帖子。

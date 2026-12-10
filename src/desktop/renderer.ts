@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 绑定桌面下载表单，渲染队列、登录提示、进度和逐项结果。
 import type { DownloadItem, DownloadResult } from "../downloader.ts";
 import { setupLibrary } from "./library-ui.ts";
 import type { DesktopUpdate, JobUpdate } from "./protocol.ts";

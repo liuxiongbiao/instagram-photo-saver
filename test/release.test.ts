@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 检查 Windows 发行目录布局、许可文件和本地项目数据的排除规则。
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -34,6 +35,9 @@ test("stages an executable, project attribution and runtime notices without sour
           "node_modules/yauzl": {},
           "node_modules/pend": {},
           "node_modules/tesseract.js": {},
+          "node_modules/fflate": {},
+          "node_modules/yazl": {},
+          "node_modules/buffer-crc32": {},
           "node_modules/@tesseract.js-data/eng": {},
           "node_modules/@tesseract.js-data/chi_sim": {},
         },
@@ -46,6 +50,9 @@ test("stages an executable, project attribution and runtime notices without sour
     [join(project, "node_modules", "yauzl", "LICENSE"), "yauzl license"],
     [join(project, "node_modules", "pend", "LICENSE"), "pend license"],
     [join(project, "node_modules", "tesseract.js", "LICENSE"), "OCR license"],
+    [join(project, "node_modules", "fflate", "LICENSE"), "Web ZIP license"],
+    [join(project, "node_modules", "yazl", "LICENSE"), "Web archive license"],
+    [join(project, "node_modules", "buffer-crc32", "LICENSE"), "Web archive checksum license"],
     [
       join(project, "node_modules", "@tesseract.js-data", "eng", "4.0.0_best_int", "eng.traineddata.gz"),
       "English model",
@@ -80,6 +87,8 @@ test("stages an executable, project attribution and runtime notices without sour
     "Playwright",
   );
   assert.deepEqual(await readdir(join(destination, "resources")), ["app"]);
+  const packages = await readdir(join(destination, "resources", "app", "node_modules"));
+  assert.deepEqual(packages.sort(), ["pend", "playwright-core", "tesseract.js", "yauzl"]);
   for (const name of ["yauzl", "pend"]) {
     assert.equal(
       await readFile(join(destination, "resources", "app", "node_modules", name, "LICENSE"), "utf8"),

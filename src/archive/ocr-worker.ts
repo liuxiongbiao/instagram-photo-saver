@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 在独立工作线程中载入本地语言模型并执行图片识别。
 import { parentPort, workerData } from "node:worker_threads";
 import Tesseract from "tesseract.js";
 import type { OcrWorkerResult } from "./ocr-engine.ts";

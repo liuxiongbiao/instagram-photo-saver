@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 集中定义应用名称和开发版、发布版各自的数据目录。
 import { homedir } from "node:os";
 import { join } from "node:path";
 

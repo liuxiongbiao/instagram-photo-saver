@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 执行帖子读取、媒体落盘和失败项重试，并生成逐项下载清单。
 import { createHash, randomUUID } from "node:crypto";
 import { constants, createReadStream, createWriteStream } from "node:fs";
 import { copyFile, lstat, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -8,7 +9,7 @@ import { basename, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
-import type { Page, Request, Response } from "playwright-core";
+import type { Page, Response as PageResponse, Request } from "playwright-core";
 import type { DownloadStage } from "./diagnostics.ts";
 import { DownloadError, describeFailure } from "./diagnostics.ts";
 import type { Media, PostLink } from "./media.ts";
@@ -64,6 +65,9 @@ export interface DownloadOptions {
   version?: string;
   onProgress?: (progress: DownloadProgress) => void;
   recoverAccess?: () => Promise<void>;
+  timeZone?: string;
+  requestImage?: (url: string) => Promise<{ bytes: Buffer; contentType: string | null }>;
+  requestVideo?: (url: string) => Promise<Response>;
 }
 
 // 扩展名取自 HTTP 响应的媒体类型，保存的字节保持原样。
@@ -95,9 +99,18 @@ function extensionFor(
 async function readImage(
   page: Page,
   url: string,
-  cached?: Response,
+  cached?: PageResponse,
+  requestImage?: DownloadOptions["requestImage"],
 ): Promise<{ bytes: Buffer; extension: string }> {
   if (!isMediaUrl(url)) throw new Error("页面没有提供可识别的 Instagram 图片地址。");
+
+  if (requestImage) {
+    const { bytes, contentType } = await requestImage(url);
+    const extension = extensionFor(imageExtensions, contentType);
+    if (!extension) throw new Error("图片服务返回了不支持的文件类型。");
+    if (!bytes.length) throw new Error("图片文件为空。");
+    return { bytes, extension };
+  }
 
   const cachedExtension = extensionFor(imageExtensions, cached?.headers()["content-type"]);
   if (cached?.status() === 200 && cachedExtension) {
@@ -128,17 +141,24 @@ async function readImage(
 }
 
 // 视频使用页面提供的 CDN 地址，以流式传输避免将整段视频同时载入内存。
-async function readVideo(url?: string, signal?: AbortSignal): Promise<{ bytes: Readable; extension: string }> {
+async function readVideo(
+  url?: string,
+  signal?: AbortSignal,
+  requestVideo?: DownloadOptions["requestVideo"],
+): Promise<{ bytes: Readable; extension: string }> {
   if (!url || !isMediaUrl(url)) throw new Error("页面未提供可直接保存的完整视频文件。");
   if (/\.(?:m3u8|mpd)$/i.test(new URL(url).pathname)) {
     throw new Error("页面只提供分段视频流，无法直接保存完整文件。");
   }
   const timeout = AbortSignal.timeout(120_000);
-  const response = await fetch(url, {
-    headers: { referer: "https://www.instagram.com/" },
-    redirect: "manual",
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  }).catch(() => {
+  const response = await (requestVideo
+    ? requestVideo(url)
+    : fetch(url, {
+        headers: { referer: "https://www.instagram.com/" },
+        redirect: "manual",
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      })
+  ).catch(() => {
     throw new Error("视频连接失败或超时。");
   });
   const extension = extensionFor(videoExtensions, response.headers.get("content-type"));
@@ -165,9 +185,23 @@ async function createPostDirectory(output: string, shortcode: string): Promise<s
   }
 }
 
-function localPhotoDate(publishedAt: number | undefined): string | null {
+function localPhotoDate(publishedAt: Album["publishedAt"], timeZone?: string): string | null {
   if (publishedAt === undefined) return null;
+  if (typeof publishedAt === "string") return publishedAt;
   const date = new Date(publishedAt);
+  if (timeZone) {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      })
+        .formatToParts(date)
+        .map(({ type, value }) => [type, value]),
+    );
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  }
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
     .map((part) => String(part).padStart(2, "0"))
     .join("-");
@@ -321,16 +355,25 @@ export async function downloadPost(
   page: Page,
   post: PostLink,
   output: string,
-  { onProgress, recoverAccess, signal, retry, version }: DownloadOptions = {},
+  {
+    onProgress,
+    recoverAccess,
+    signal,
+    retry,
+    version,
+    timeZone,
+    requestImage,
+    requestVideo,
+  }: DownloadOptions = {},
 ): Promise<DownloadSession> {
   // 重试从旧结果的副本开始。已有文件和上次记录的条目先保持原状。
   let result: Ledger = retry ? { ...retry, items: [...retry.items] } : { items: [] };
   let keepReport = false;
   // 复用页面已经下载的图片，也读取浏览器正常收到的同帖 JSON。
-  const responses = new Map<string, Response>();
+  const responses = new Map<string, PageResponse>();
   const metadata: Promise<string | undefined>[] = [];
   const rememberResponse = (request: Request) => {
-    if (request.resourceType() === "image" && isMediaUrl(request.url())) {
+    if (!requestImage && request.resourceType() === "image" && isMediaUrl(request.url())) {
       void request
         .response()
         .then((response) => {
@@ -405,7 +448,7 @@ export async function downloadPost(
         items: Array.from({ length: count }, (_, index) => ({ position: index + 1, status: "unverified" })),
         snapshot: {
           shortcode: post.shortcode,
-          photoDate: localPhotoDate(album.publishedAt),
+          photoDate: localPhotoDate(album.publishedAt, timeZone),
           positions: album.items.map(({ position, media }) => ({
             position,
             identity: identity(media),
@@ -442,8 +485,8 @@ export async function downloadPost(
       try {
         const { bytes, extension } =
           media.kind === "video"
-            ? await readVideo(media.url, signal)
-            : await readImage(page, media.url, responses.get(media.url));
+            ? await readVideo(media.url, signal, requestVideo)
+            : await readImage(page, media.url, responses.get(media.url), requestImage);
         signal?.throwIfAborted();
         stage = "写入本地";
         const filename = join(

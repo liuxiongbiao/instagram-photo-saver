@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 执行单帖桌面任务，协调登录、取消和按失败位置重试。
 import { isAbsolute } from "node:path";
 import { describeFailure } from "../diagnostics.ts";
 import type { DownloadOptions, DownloadResult, DownloadSession } from "../downloader.ts";

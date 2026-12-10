@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 定义 Windows 发行目录、运行依赖、OCR 语言包和许可证的装配规则。
 import { copyFile, cp, mkdir, readFile, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
@@ -9,6 +10,7 @@ import { join, relative, resolve } from "node:path";
 export const executableName = "Instagram Photo Saver.exe";
 export const windowsDirectory = "Instagram-Photo-Saver-win32-x64";
 export const noticeFiles = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES"] as const;
+const webPackages = new Set(["node_modules/fflate", "node_modules/yazl", "node_modules/buffer-crc32"]);
 
 // 拼出打包脚本和发布包测试共用的带版本号文件名。
 export function windowsArchiveName(version: string): string {
@@ -36,7 +38,12 @@ export async function copyRuntimeDependencies(project: string, appDirectory: str
     packages: Record<string, { dev?: boolean }>;
   };
   for (const [path, metadata] of Object.entries(lock.packages)) {
-    if (metadata.dev || !path.startsWith("node_modules/") || path.startsWith("node_modules/@tesseract.js-data/"))
+    if (
+      metadata.dev ||
+      !path.startsWith("node_modules/") ||
+      path.startsWith("node_modules/@tesseract.js-data/") ||
+      webPackages.has(path)
+    )
       continue;
     if (path.includes("\\") || path.split("/").includes("..")) throw new Error("运行依赖路径无效。");
     await cp(join(project, path), join(appDirectory, path), { recursive: true });

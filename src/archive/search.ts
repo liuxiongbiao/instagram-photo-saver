@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 按链接、日期、标签和 OCR 文字筛选桌面素材记录。
 import type { ArchiveEntry } from "./catalog.ts";
 
 function normalize(value: string): string {

@@ -4,7 +4,7 @@
 
 A Windows desktop app for saving photos, animations, and videos from Instagram posts and Reels in their original order.
 
-[下载和使用](#下载和使用) · [保存结果与重试](#保存结果与重试) · [本地素材库](#本地素材库) · [在 PyCharm 中运行](#在-pycharm-中运行) · [项目结构](#项目结构) · [测试与发布](#测试与发布)
+[下载和使用](#下载和使用) · [保存结果与重试](#保存结果与重试) · [本地素材库](#本地素材库) · [网页试用版](#网页试用版) · [在 PyCharm 中运行](#在-pycharm-中运行) · [项目结构](#项目结构) · [测试与发布](#测试与发布)
 
 ## 下载和使用
 
@@ -83,6 +83,42 @@ Instagram Photo Saver/
 
 开发任务和验收标准见 [TODO](docs/TODO.md)。
 
+## 网页试用版
+
+网页支持可公开读取的帖子和 Reel。图片、动图与完整视频按原帖顺序预览，可以单独保存或下载整组 ZIP。照片用浏览器时区下的发帖日期命名，例如 `12月10日-1.jpg`。需要登录的帖子可用 Windows 版处理。请仅保存你拥有或获授权保存的内容。
+
+1. 每行粘贴一个链接，点击「读取链接」。队列逐条处理，每条链接都有独立结果。刷新或断线后可以点击「继续队列」。
+2. 展开某条任务的结果来检查已保存项、失败位置和待确认位置。读取超时时仍能下载已经保存的媒体。临时结果有效时，「重试失败项」会重新核对原帖并补存可确认的位置。
+3. 在「本地素材库」查看已缓存的下载。再次粘贴同一帖子时会优先使用本地结果。需要检查原帖是否更新时，勾选「重新读取本地已有的帖子」。
+4. 将 Instagram 账户中心导出的 JSON 格式 ZIP 导入素材库。导出包有多个分卷时，可以一起选中。支持按链接、日期、标签和文字筛选已保存的素材。
+5. 点击「识别图片文字」运行简体中文和英文 OCR。首次使用会从网页自己的服务器加载识别引擎和语言包。先完成一次识别，之后断网也能打开此前用过的网页、导入 ZIP、继续识别和搜索。
+
+从 ZIP 导入的媒体、下载历史、标签和识别结果保存在当前浏览器。换浏览器或清除该站点的数据后，需要重新导入或下载。最终文件可以通过单独下载或 ZIP 保存在系统目录。
+
+### 本地运行网页
+
+在项目根目录的 PyCharm 终端运行以下命令。Windows 本机可使用已安装的 Chrome 或 Edge。
+
+```powershell
+npm.cmd ci
+npm.cmd run web
+```
+
+用浏览器打开 `http://127.0.0.1:8080`。如果端口已被占用，可在启动前设置 `$env:PORT='8081'`。服务端临时文件保留十分钟，服务退出时清理。离线能力需要使用本机地址或 HTTPS。
+
+网页通过 `POST /api/jobs` 发送含 `url` 和可选 `timeZone` 的 JSON，通过 `GET /api/jobs/:id` 查询进度和下载地址，通过 `POST /api/jobs/:id/retry` 重试可核对的失败项。接口使用会话 Cookie 验证任务归属。网页每批提交最多 10 个链接，每张图片最多 16 MiB，每个视频最多 96 MiB，单帖累计上限 128 MiB。离线导入每批 ZIP 的压缩体积上限是 256 MiB。
+
+### 把网页部署到服务器
+
+仓库的 `Dockerfile` 安装 Node.js、Chromium 和启动依赖。部署时选择支持 Chromium 沙盒的容器主机。按照 Playwright 容器文档为非 root 用户配置 seccomp，并使用 HTTPS 反向代理保留请求的 `Host`。健康检查路径为 `/healthz`。 [Playwright 容器文档](https://playwright.dev/docs/docker)
+
+```sh
+docker build -t instagram-photo-saver-web .
+docker run --rm --init --security-opt seccomp=./seccomp_profile.json -p 127.0.0.1:8080:8080 instagram-photo-saver-web
+```
+
+`seccomp_profile.json` 使用上面文档提供的 Chromium 配置。容器默认启用 HTTPS 会话 Cookie。仅在本机用 HTTP 试跑时，可给 `docker run` 加上 `-e INS_WEB_SECURE_COOKIE=0`。对外开放前，先从目标服务器用获授权的单图和轮播验证实际读取、顺序、日期和 ZIP 下载，并按服务器容量设置访问速率与网络出口限制。
+
 ## 本地开发
 
 项目以 **TypeScript** 编写。**Electron** 提供桌面窗口，**HTML 和 CSS** 定义界面，**Playwright** 操作本机安装的 Chrome 或 Edge。桌面端和命令行共用下载逻辑。
@@ -139,11 +175,18 @@ npm.cmd run cli -- "https://www.instagram.com/p/Abc123/" "D:\图片\Instagram"
 │   ├── archive/
 │   │   ├── catalog.ts       下载历史、标签和待处理队列
 │   │   ├── import.ts        读取 Instagram ZIP 并归档媒体
+│   │   ├── export-format.mjs  桌面与网页共用的导出索引、媒体类型和帖子链接解析
 │   │   ├── ocr-engine.ts    启动和停止离线识别线程
 │   │   ├── ocr-worker.ts    使用本地语言包识别图片
 │   │   ├── ocr-index.ts     保存识别文字并校验图片是否变化
 │   │   ├── reports.ts       检查本地报告并恢复可核对的媒体
 │   │   └── search.ts        筛选本地素材记录
+│   ├── web/
+│   │   ├── index.ts         网页服务启动入口
+│   │   ├── server.ts        提供页面、会话隔离的任务接口和媒体下载
+│   │   ├── jobs.ts          服务端队列、失败项重试和临时结果回收
+│   │   ├── browser.ts       读取公开帖子并限制网页任务的媒体大小
+│   │   └── public/          网页布局、下载队列、本地素材库、ZIP 导入和离线 OCR
 │   ├── cli.ts                命令行入口
 │   ├── browser.ts            启动 Chrome 或 Edge，管理专用会话
 │   ├── downloader.ts         下载、写盘、记录结果和重试失败项
@@ -165,6 +208,7 @@ npm.cmd run cli -- "https://www.instagram.com/p/Abc123/" "D:\图片\Instagram"
 │   ├── desktop-queue.test.ts     多链接队列测试
 │   ├── desktop-ui.test.ts        窗口输入、结果展示和打开目录测试
 │   ├── release.test.ts           Windows 便携包布局测试
+│   ├── web.test.ts               网页预览、补存、队列恢复和断网素材库测试
 │   ├── packaged-smoke.ts         解压后的发布版启动与下载测试
 │   └── media-fixtures.ts         模拟帖子、媒体和网络故障
 ├── docs/
@@ -180,6 +224,7 @@ npm.cmd run cli -- "https://www.instagram.com/p/Abc123/" "D:\图片\Instagram"
 │   └── workflows/
 │       └── windows.yml       Windows CI、打包和构建产物上传
 ├── package.json              npm 命令、运行时要求和依赖
+├── Dockerfile                网页服务的 Chromium 容器配置
 ├── package-lock.json         锁定依赖版本
 ├── tsconfig.json             源码、脚本和测试共用的 TypeScript 配置
 ├── tsconfig.build.json       桌面程序编译配置
@@ -209,7 +254,7 @@ npm.cmd run typecheck
 npm.cmd test
 ```
 
-常规测试使用固定页面或替身接口，覆盖原帖重新读取、轮播完整性、按位置重试、取消、队列和目录记忆。测试夹具见 [`test/media-fixtures.ts`](test/media-fixtures.ts)。
+常规测试使用固定页面或替身接口，覆盖原帖重新读取、轮播完整性、按位置重试、取消、队列和目录记忆。网页测试用真实浏览器加载合成轮播与导出包，断网后检查导入、OCR、检索和 ZIP 下载。测试夹具见 [`test/media-fixtures.ts`](test/media-fixtures.ts) 和 [`test/fixtures/ocr-sample.png`](test/fixtures/ocr-sample.png)。
 
 ### 打包与发布
 

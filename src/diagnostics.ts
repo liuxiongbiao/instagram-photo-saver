@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 给下载错误标注阶段与版本，并清理错误中可能出现的敏感链接。
 // 下载流程各处使用这一组阶段名称，界面和保存记录可以用同样的词定位失败。
 export type DownloadStage =
   | "启动浏览器"

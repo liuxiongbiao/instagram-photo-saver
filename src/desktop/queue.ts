@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 将桌面链接逐条提交给下载任务，记录每条结果与恢复位置。
 import { isAbsolute } from "node:path";
 import { resumableSession } from "../archive/reports.ts";
 import type { DownloadResult, DownloadSession } from "../downloader.ts";

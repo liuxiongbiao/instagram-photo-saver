@@ -1,0 +1,9 @@
+# 容器只接收依赖清单和源码。开发缓存、发布包和本机数据留在宿主机。
+**
+!package.json
+!package-lock.json
+!LICENSE
+!NOTICE
+!THIRD_PARTY_NOTICES
+!src/
+!src/**

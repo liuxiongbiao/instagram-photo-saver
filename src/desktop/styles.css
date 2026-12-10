@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 liuxiongbiao
  * SPDX-License-Identifier: Apache-2.0 */
 
+/* 桌面窗口的主题、表单、结果列表和素材库布局。 */
 :root {
   color-scheme: light;
   font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif;

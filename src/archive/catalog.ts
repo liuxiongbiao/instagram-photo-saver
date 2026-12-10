@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 汇总桌面本地归档、标签和待处理队列，为素材库与恢复入口提供数据。
 import { readdir, readFile, realpath } from "node:fs/promises";
 import { basename, isAbsolute, join } from "node:path";
 import type { PendingQueue } from "../desktop/queue.ts";

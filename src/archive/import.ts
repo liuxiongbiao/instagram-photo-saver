@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 在桌面端校验并解包 Instagram 导出 ZIP，将媒体和清单保存到归档目录。
 import { randomUUID } from "node:crypto";
 import { constants, createWriteStream } from "node:fs";
 import { copyFile, lstat, mkdir, rm } from "node:fs/promises";
@@ -9,73 +10,15 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { crc32 } from "node:zlib";
 import { type Entry, openPromise, type ZipFile } from "yauzl";
-import {
-  canonicalPost,
-  hasControlCharacters,
-  localFile,
-  mediaKind,
-  recordObject,
-  reportName,
-  safeId,
-  writeJson,
-} from "./reports.ts";
+import { type ExportPost, metadataPattern, parsePosts, relativeMedia } from "./export-format.mjs";
+import { canonicalPost, localFile, mediaKind, reportName, safeId, writeJson } from "./reports.ts";
 
 interface ZipItem {
   zip: ZipFile;
   entry: Entry;
 }
 
-interface ExportPost {
-  title: string;
-  date?: string;
-  post?: string;
-  media: (string | undefined)[];
-  prefix: string;
-}
-
-const metadataPattern =
-  /(?:^|\/)(?:(?:your_instagram_activity\/)?(?:content|media)\/)?(?:posts(?:_\d+)?|reels(?:_\d+)?|igtv(?:_\d+)?)\.json$/i;
 const metadataLimit = 16 * 1024 * 1024;
-
-// 文件只能来自 ZIP 内部的相对路径。输出使用程序生成的文件名。
-function relativeMedia(uri: unknown): string | undefined {
-  if (typeof uri !== "string" || !mediaKind(uri) || /[:\\]/.test(uri) || hasControlCharacters(uri)) return;
-  if (uri.split("/").some((part) => !part || part === ".." || part === ".")) return;
-  return uri;
-}
-
-function parseDate(value: unknown): string | undefined {
-  const seconds =
-    typeof value === "number" ? value : typeof value === "string" && /^\d+$/.test(value) ? Number(value) : NaN;
-  const date = new Date(seconds * 1000);
-  if (seconds > 0 && Number.isFinite(date.valueOf())) return date.toISOString();
-}
-
-function parsePosts(value: unknown, prefix: string): ExportPost[] {
-  const json = recordObject(value);
-  const list = Array.isArray(value)
-    ? value
-    : (json?.ig_reels_media ?? json?.ig_posts ?? json?.posts ?? json?.reels);
-  if (!Array.isArray(list)) return [];
-  return list.flatMap((row): ExportPost[] => {
-    const info = recordObject(row);
-    if (!info) return [];
-    const rows = (Array.isArray(info.media) ? info.media : [info]).map(recordObject);
-    const media = rows.map((child) => relativeMedia(child?.uri));
-    if (!media.some(Boolean) || media.length > 5000) return [];
-    const first = rows[0];
-    const title = [info.title, first?.title].find((part) => typeof part === "string" && part.trim());
-    return [
-      {
-        title: typeof title === "string" ? title.slice(0, 1000) : "",
-        date: parseDate(info.creation_timestamp) ?? parseDate(first?.creation_timestamp),
-        post: canonicalPost(info.url ?? info.link ?? first?.url),
-        media,
-        prefix,
-      },
-    ];
-  });
-}
 
 async function readMetadata(item: ZipItem): Promise<unknown> {
   const stream = await item.zip.openReadStreamPromise(item.entry);
@@ -100,7 +43,7 @@ async function indexExports(zips: ZipFile[]) {
           throw new Error("导出包中的帖子索引过大，请按时间范围分批导出。");
         }
         const prefix = entry.fileName.slice(0, matched.index).replace(/\/$/, "");
-        posts.push(...parsePosts(await readMetadata({ zip, entry }), prefix));
+        for (const post of parsePosts(await readMetadata({ zip, entry }), prefix, canonicalPost)) posts.push(post);
       }
       const uri = relativeMedia(entry.fileName);
       if (!uri) continue;

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 把素材库、搜索、标签、导入和识别事件接到桌面渲染页面。
 import type { ArchiveEntry } from "../archive/catalog.ts";
 import { matchesArchive } from "../archive/search.ts";
 import type { DesktopApi } from "./protocol.ts";
@@ -53,6 +54,7 @@ export function setupLibrary(api: DesktopApi) {
     toggle.setAttribute("aria-expanded", String(show));
   }
 
+  // 复用主进程提供的元数据。预览请求返回时只更新仍处于选中状态的条目。
   function renderDetail(entry?: ArchiveEntry): void {
     selected = entry;
     previewRequest++;
@@ -143,6 +145,7 @@ export function setupLibrary(api: DesktopApi) {
     pending.textContent = `继续上次队列（${total} 条）`;
   }
 
+  // 面板关闭时只刷新待处理数量。展开时重新读取归档和 OCR 索引。
   async function refresh(): Promise<void> {
     if (panel.hidden) {
       setPending(await api.archivePending());

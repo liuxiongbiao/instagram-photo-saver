@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 从帖子可见界面与内嵌元数据读取轮播，按位置核对数量和完整性。
 import type { Locator, Page } from "playwright-core";
 import { errors } from "playwright-core";
 import type { Media, PostLink } from "./media.ts";
@@ -20,7 +21,7 @@ export interface Album {
   items: { position: number; media: Media }[];
   expectedTotal?: number;
   incomplete?: string;
-  publishedAt?: number;
+  publishedAt?: number | string;
 }
 
 // 这段函数在浏览器页面中运行。根据实际可见面积，从仍留在页面中的相邻项里找出当前轮播项。
@@ -214,7 +215,7 @@ async function displayedPublicationTime(
   page: Page,
   post: PostLink,
   scope?: Slide["scope"],
-): Promise<number | undefined> {
+): Promise<Album["publishedAt"]> {
   const candidates = await page
     .evaluate(
       ({ shortcode, scope }) => {
@@ -276,9 +277,9 @@ async function displayedPublicationTime(
     if (!date) continue;
     const calendar = new Date(`${date}T00:00:00Z`);
     if (!Number.isFinite(calendar.getTime()) || !calendar.toISOString().startsWith(date)) continue;
-    const localDate = value === date;
-    if (!localDate && !/T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) continue;
-    const time = Date.parse(localDate ? `${date}T12:00:00` : value);
+    if (value === date) return date;
+    if (!/T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) continue;
+    const time = Date.parse(value);
     if (Number.isFinite(time)) return time;
   }
 }
@@ -302,7 +303,11 @@ export async function readAlbum(
     }
     return result;
   };
-  const withDate = async (album: Album, publishedAt?: number, scope?: Slide["scope"]): Promise<Album> => ({
+  const withDate = async (
+    album: Album,
+    publishedAt?: Album["publishedAt"],
+    scope?: Slide["scope"],
+  ): Promise<Album> => ({
     ...album,
     publishedAt: publishedAt ?? (await displayedPublicationTime(page, post, scope)),
   });

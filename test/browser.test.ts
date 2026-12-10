@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 验证 Chrome 和 Edge 启动参数以及浏览器沙盒设置。
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

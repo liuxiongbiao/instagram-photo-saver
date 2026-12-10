@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 启动用户机器上的专用 Chrome 或 Edge 会话，并把帖子交给下载器。
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { DownloadError } from "./diagnostics.ts";

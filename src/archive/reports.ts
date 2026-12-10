@@ -1,24 +1,17 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 读写下载清单，核对本地文件并重建可继续的下载状态。
 import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { DownloadItem, DownloadSession } from "../downloader.ts";
 import { summarize } from "../downloader.ts";
 import { parsePostLink } from "../media.ts";
+import { canonicalPostUrl, hasControlCharacters, mediaKind, recordObject } from "./export-format.mjs";
 
 export const reportName = "download-report.json";
-export const imageTypes: Readonly<Record<string, string>> = {
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".apng": "image/apng",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-  ".avif": "image/avif",
-};
-const videoExtensions = new Set([".mp4", ".m4v", ".mov", ".webm"]);
+export { hasControlCharacters, imageTypes, mediaKind, recordObject } from "./export-format.mjs";
 
 export interface MediaRecord {
   id: string;
@@ -30,23 +23,6 @@ export interface MediaRecord {
   session: DownloadSession;
 }
 
-// 记录中的文件名来自外部资料，只接受帖子目录内的单个媒体文件名。
-export function mediaKind(filename: string): "image" | "video" | undefined {
-  const extension = extname(filename).toLowerCase();
-  if (Object.hasOwn(imageTypes, extension)) return "image";
-  return videoExtensions.has(extension) ? "video" : undefined;
-}
-
-export function recordObject(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-export function hasControlCharacters(value: string): boolean {
-  return Array.from(value).some((character) => character.charCodeAt(0) < 32);
-}
-
 export function localFile(filename: string) {
   return lstat(filename).then(
     (stats) => (stats.isFile() ? stats : undefined),
@@ -54,14 +30,7 @@ export function localFile(filename: string) {
   );
 }
 
-export function canonicalPost(value: unknown): string | undefined {
-  if (typeof value !== "string") return;
-  try {
-    return parsePostLink(value).url;
-  } catch {
-    return;
-  }
-}
+export const canonicalPost = canonicalPostUrl;
 
 export function safeId(value: string): string {
   return createHash("sha256").update(value).digest("hex");

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 通过 Electron 隔离环境向页面暴露约定好的 IPC 操作。
 import type { DesktopApi, DesktopUpdate } from "./protocol.ts";
 
 // 预加载脚本在 Electron 的隔离环境中运行，编译为 CommonJS 文件 preload.cjs。

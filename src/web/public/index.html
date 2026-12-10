@@ -1,0 +1,113 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 liuxiongbiao
+     SPDX-License-Identifier: Apache-2.0 -->
+<!-- 网页下载、任务结果和本地素材库共享同一个页面。 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="保存 Instagram 图片和视频，在浏览器中整理并离线搜索素材。">
+    <title>Instagram Photo Saver</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" type="module"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="shell header-content">
+        <a class="brand" href="/">
+          <span class="brand-icon" aria-hidden="true"></span>
+          <span>Instagram Photo Saver</span>
+        </a>
+        <nav class="header-links" aria-label="页面导航">
+          <a class="site-link" href="#library">本地素材库</a>
+          <a class="site-link" href="https://github.com/liuxiongbiao/instagram-photo-saver/releases/latest">Windows 下载版</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="shell main-content">
+      <section class="composer" aria-labelledby="page-title">
+        <div class="intro">
+          <h1 id="page-title">保存 Instagram 图片和视频</h1>
+          <p>粘贴可公开读取的帖子或 Reel 链接，每行一条。</p>
+        </div>
+        <form id="post-form">
+          <label for="post-url">帖子链接</label>
+          <div class="input-row">
+            <textarea id="post-url" name="url" rows="2" inputmode="url" maxlength="8192"
+              placeholder="https://www.instagram.com/p/…" autocomplete="off" spellcheck="false" required></textarea>
+            <button class="primary" id="submit" type="submit">读取链接</button>
+          </div>
+          <label class="checkbox-label"><input id="force-download" type="checkbox"> 重新读取本地已有的帖子</label>
+        </form>
+      </section>
+
+      <section class="work-status" id="work-status" aria-label="读取状态" hidden>
+        <p id="progress-message" role="status"></p>
+        <progress id="progress" aria-label="媒体读取进度"></progress>
+      </section>
+      <p class="error-box" id="error" role="alert" hidden></p>
+
+      <section class="queue-panel" id="queue-panel" aria-labelledby="queue-title" hidden>
+        <div class="results-header">
+          <h2 id="queue-title">下载队列</h2>
+          <button class="download-photo" type="button" id="resume" hidden>继续队列</button>
+        </div>
+        <ol id="queue" class="rows"></ol>
+      </section>
+
+      <section class="results" id="results" aria-labelledby="results-title" hidden>
+        <div class="results-header">
+          <div>
+            <h2 id="results-title" tabindex="-1">媒体预览</h2>
+            <p class="result-detail" id="result-detail"></p>
+          </div>
+          <div class="actions">
+            <button class="download-photo" id="retry" type="button" hidden>重试失败项</button>
+            <a class="primary" id="zip" href="/" download>下载 ZIP</a>
+          </div>
+        </div>
+        <p class="result-notice" id="result-notice" hidden></p>
+        <ol class="photo-grid" id="photos" aria-label="按原帖顺序排列的媒体"></ol>
+      </section>
+
+      <section class="library-panel" id="library" aria-labelledby="library-title">
+        <div class="results-header">
+          <div>
+            <h2 id="library-title">本地素材库</h2>
+            <p class="result-detail">下载历史、导入的媒体和识别文字保存在当前浏览器。</p>
+          </div>
+          <form id="import-form" class="import-form">
+            <label for="export-files">导入 Instagram JSON 导出包</label>
+            <input id="export-files" type="file" accept=".zip,application/zip" multiple required>
+            <button id="import-button" class="download-photo" type="submit">导入 ZIP</button>
+          </form>
+        </div>
+        <div class="filters">
+          <div>
+            <label for="search">搜索素材</label>
+            <input id="search" type="search" placeholder="帖子链接、标签或图片文字" autocomplete="off">
+          </div>
+          <div>
+            <label for="filter-date">日期</label>
+            <input id="filter-date" type="date">
+          </div>
+        </div>
+        <p id="library-message" class="result-detail" role="status" hidden></p>
+        <p id="library-count" class="result-detail"></p>
+        <ul id="library-items" class="rows" aria-label="本地帖子"></ul>
+        <button id="more-posts" class="download-photo" type="button" hidden>加载更多</button>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="shell footer-content">
+        <p>请仅保存你拥有或获授权保存的内容。</p>
+        <div class="header-links">
+          <a class="site-link" href="/third-party-notices">第三方许可</a>
+          <a class="site-link" href="https://github.com/liuxiongbiao/instagram-photo-saver">GitHub 源码</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

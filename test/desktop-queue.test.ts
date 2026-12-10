@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 liuxiongbiao
 // SPDX-License-Identifier: Apache-2.0
 
+// 验证多链接队列的执行顺序、失败隔离和中断后的恢复。
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
