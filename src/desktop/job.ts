@@ -20,7 +20,11 @@ interface RunningJob {
 export type Download = (post: PostLink, directory: string, options: DownloadOptions) => Promise<DownloadSession>;
 
 // 轮播比对用的指纹留在主进程，界面只接收进度和可显示的下载结果。
-function resultForWindow({ snapshot: _snapshot, ...result }: DownloadSession): DownloadResult {
+function resultForWindow({
+  snapshot: _snapshot,
+  archiveId: _archiveId,
+  ...result
+}: DownloadSession): DownloadResult {
   return result;
 }
 

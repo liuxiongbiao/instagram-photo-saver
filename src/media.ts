@@ -117,12 +117,14 @@ export function readEmbeddedAlbum(
 ): {
   items?: Media[];
   total: number | null;
+  conflictingTotals: boolean;
   isCarousel: boolean;
   publishedAt?: number;
 } {
   let best: Media[] | undefined;
   let single: Media | undefined;
   let total = expectedTotal;
+  let conflictingTotals = false;
   let isCarousel = (total ?? 0) > 1;
   let publishedAt: number | undefined;
   for (const script of scripts) {
@@ -158,8 +160,9 @@ export function readEmbeddedAlbum(
         : Array.isArray(edges)
           ? edges.map((edge) => record(edge)?.node)
           : [];
-      const count = node.carousel_media_count ?? sidecar?.count;
-      if (typeof count === "number" && Number.isSafeInteger(count) && count > 1) {
+      for (const count of [node.carousel_media_count, sidecar?.count]) {
+        if (typeof count !== "number" || !Number.isSafeInteger(count) || count <= 1) continue;
+        conflictingTotals ||= total !== null && count !== total;
         total = Math.max(total ?? 0, count);
       }
       isCarousel ||=
@@ -184,12 +187,7 @@ export function readEmbeddedAlbum(
           single = media;
         }
       }
-      if (
-        children.length < 2 ||
-        (total !== null && children.length !== total) ||
-        record(sidecar?.page_info)?.has_next_page === true
-      )
-        continue;
+      if (children.length < 2 || record(sidecar?.page_info)?.has_next_page === true) continue;
 
       // 轮播项都可识别时才接收这份清单，避免把缺失项挤掉后改变编号。
       const items = children.map((child) => {
@@ -207,8 +205,12 @@ export function readEmbeddedAlbum(
       }
     }
   }
-  // 轮播数据不足时仅返回已知线索，让调用方到页面上逐张确认。
-  const items =
-    best && (total === null || best.length === total) ? best : !isCarousel && single ? [single] : undefined;
-  return { items, total, isCarousel, publishedAt };
+  // 可识别的轮播数组还需要在读取界面时核对总数。只有明确为单帖时才返回封面候选。
+  return {
+    items: best ?? (!isCarousel && single ? [single] : undefined),
+    total,
+    conflictingTotals,
+    isCarousel,
+    publishedAt,
+  };
 }

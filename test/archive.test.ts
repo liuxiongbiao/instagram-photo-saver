@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { createArchive, findPrevious } from "../src/archive/catalog.ts";
+import { type ArchiveEntry, createArchive, findPrevious } from "../src/archive/catalog.ts";
 import { importInstagramExport } from "../src/archive/import.ts";
 import { readRecord, resumableSession, writeJson } from "../src/archive/reports.ts";
 import { matchesArchive } from "../src/archive/search.ts";
@@ -93,6 +93,24 @@ test("persists roots, tags and unfinished queues across restart and filters cata
   assert(!matchesArchive(entry, "旅行", "2025-10-03"));
   await archive.remember(null);
   assert.equal(await archive.pending(), undefined);
+});
+
+test("Chinese search combines separate OCR terms and tags without fusing their text", () => {
+  const entry: ArchiveEntry = {
+    id: "fixture",
+    source: "download",
+    title: "样例",
+    post: post.url,
+    date: "2025-12-10T00:00:00Z",
+    tags: ["已授权"],
+    resumable: false,
+    missing: 0,
+    files: [{ position: 1, name: "01.png", kind: "image", text: "活 动 海 报" }],
+  };
+  assert(matchesArchive(entry, "活动海报 已授权", ""));
+  assert(matchesArchive(entry, "已授权　活动海报 https://m.instagram.com/p/Fixture/?igsh=test", "2025-12-10"));
+  assert(!matchesArchive(entry, "活动海报 待授权", ""));
+  assert(!matchesArchive(entry, "已授权活动海报", ""));
 });
 
 function pack(zip: string, root: string) {
@@ -196,7 +214,7 @@ test("a stored result skips downloading and a stopped queue remains available af
   const started = new Promise<void>((resolve) => {
     notify = resolve;
   });
-  const reused = { items: [], saved: [], savedVideos: 0, failures: [] };
+  const reused = { items: [], saved: [join(root, "01.png")], savedVideos: 0, failures: [] };
   const queue = createDownloadQueue(
     async (_post, _directory, options) => {
       downloads++;
@@ -221,4 +239,36 @@ test("a stored result skips downloading and a stopped queue remains available af
   assert.equal(downloads, 1);
   const reopened = createArchive(root, []);
   assert.deepEqual((await reopened.pending())?.links, [post.url, "https://www.instagram.com/reel/Other/"]);
+});
+
+test("a reopened queue reads the original post when its report has no usable files or retry positions", async (t) => {
+  const root = await scratch(t);
+  const folder = join(root, "post-Fixture");
+  const path = join(folder, "download-report.json");
+  const report = {
+    post: post.url,
+    items: [{ position: 1, status: "failed", kind: "video", reason: "未找到可保存的视频地址。" }],
+  };
+  await writeJson(path, report);
+  const archive = createArchive(join(root, "settings"), []);
+  await archive.remember({ directory: root, links: [post.url] });
+  let downloads = 0;
+  const queue = createDownloadQueue(
+    async (selected, directory, options) => {
+      assert.equal(selected.url, post.url);
+      assert.equal(directory, root);
+      assert.equal(options.retry, undefined);
+      downloads++;
+      return { items: [], saved: [join(root, "post-Fixture-2", "01.mp4")], savedVideos: 1, failures: [] };
+    },
+    () => undefined,
+    { previous: findPrevious, remember: archive.remember },
+  );
+  const pending = await archive.pending();
+  assert(pending);
+  assert(queue.start(pending.links.join("\n"), pending.directory, false, true));
+  await queue.wait();
+  assert.equal(downloads, 1);
+  assert.equal(await archive.pending(), undefined);
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), report);
 });

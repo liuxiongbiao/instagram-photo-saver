@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // 执行帖子读取、媒体落盘和失败项重试，并生成逐项下载清单。
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { constants, createReadStream, createWriteStream } from "node:fs";
 import { copyFile, lstat, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -47,7 +47,7 @@ export interface DownloadResult {
 }
 
 // 重试依据留在主进程。界面和保存记录只需要用户看得懂的逐项结果。
-export type DownloadSession = DownloadResult & { snapshot?: AlbumSnapshot };
+export type DownloadSession = DownloadResult & { archiveId?: string; snapshot?: AlbumSnapshot };
 type Ledger = Omit<DownloadSession, "saved" | "savedVideos" | "failures">;
 
 // 进度按已处理的帖子项目计算，失败项也会推进处理进度。
@@ -306,11 +306,18 @@ function retryTargets(previous: DownloadSession, post: PostLink, album: Album): 
   const current = new Map(album.items.map(({ position, media }) => [position, identity(media)]));
   const previousPositions = previous.snapshot?.positions;
   const failed = new Set(previous.failures.map(({ position }) => position));
+  // 旧清单可能把内嵌数组长度当成总数。每个旧位置都能重新核对时，仍可只补失败项。
+  const compatibleLegacyTotal =
+    album.expectedTotal === undefined &&
+    previous.expectedTotal === album.items.length &&
+    previousPositions?.length === album.items.length;
   if (
     previous.snapshot?.shortcode !== post.shortcode ||
     !previousPositions?.length ||
     !failed.size ||
-    (previous.expectedTotal !== undefined && previous.expectedTotal !== album.expectedTotal) ||
+    (previous.expectedTotal !== undefined &&
+      previous.expectedTotal !== album.expectedTotal &&
+      !compatibleLegacyTotal) ||
     previousPositions.some(({ position, identity: key }) => current.get(position) !== key) ||
     [...failed].some((position) => {
       const key = current.get(position);
@@ -327,6 +334,7 @@ async function saveReport(directory: string, result: Ledger, post: PostLink, ver
   const record = {
     schemaVersion: 3,
     version,
+    archiveId: result.archiveId,
     post: post.url,
     expectedTotal: result.expectedTotal ?? null,
     incomplete: result.incomplete,
@@ -439,10 +447,13 @@ export async function downloadPost(
       if (!result.directory || !(await stat(result.directory).catch(() => undefined))?.isDirectory()) {
         throw new DownloadError("写入本地", "原保存目录无法访问，请确认目录仍存在。");
       }
+      result.expectedTotal = album.expectedTotal;
+      result.incomplete = album.incomplete ?? result.incomplete;
     } else {
       // 先为已知位置标上待确认。实际读到并处理的媒体随后才能更新状态。
       const count = album.expectedTotal ?? album.items.at(-1)?.position ?? 0;
       result = {
+        archiveId: randomBytes(32).toString("hex"),
         expectedTotal: album.expectedTotal,
         incomplete: album.incomplete,
         items: Array.from({ length: count }, (_, index) => ({ position: index + 1, status: "unverified" })),

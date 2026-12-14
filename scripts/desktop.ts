@@ -59,7 +59,9 @@ async function build(workspace: string, built: string): Promise<void> {
   for (const asset of ["index.html", "styles.css"]) {
     await copyFile(join(root, "src", "desktop", asset), join(built, "desktop", asset));
   }
-  await copyFile(join(root, "src", "archive", "export-format.mjs"), join(built, "archive", "export-format.mjs"));
+  for (const module of ["export-format.mjs", "search-text.mjs"]) {
+    await copyFile(join(root, "src", "archive", module), join(built, "archive", module));
+  }
   const appManifest = {
     name: manifest.name,
     version: manifest.version,

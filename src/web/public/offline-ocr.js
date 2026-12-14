@@ -52,7 +52,10 @@ export async function recognizeEntry(id, progress) {
         (current) =>
           current && {
             ...current,
-            media: current.media.map((item) => (item.position === file.position ? { ...item, text } : item)),
+            // 识别期间重新导入可能修复了同一位置，旧图片的文字不能写到新版文件上。
+            media: current.media.map((item) =>
+              item.position === file.position && item.zipCrc32 === file.zipCrc32 ? { ...item, text } : item,
+            ),
           },
       );
       processed++;

@@ -3,6 +3,7 @@
 
 // 渲染浏览器本地素材库，提供搜索、标签、离线导入、识别和本地备份下载。
 import { canonicalPostUrl } from "/archive-format.js";
+import { matchesText, searchTerms } from "/search-text.js";
 import { zipSync } from "/vendor/fflate.js";
 import { listEntries, removeEntry, updateEntry } from "./archive-storage.js";
 import { importExports } from "./offline-import.js";
@@ -10,10 +11,6 @@ import { recognizeEntry } from "./offline-ocr.js";
 
 export function entryTitle(entry) {
   return entry.title || entry.post?.split("/").at(-2) || "导入的帖子";
-}
-
-function normalized(value) {
-  return value.normalize("NFKC").toLowerCase();
 }
 
 export async function backupZip(entry) {
@@ -147,19 +144,14 @@ export function createLibrary(select) {
     try {
       const entries = await listEntries();
       if (current !== revision) return;
-      const words = search.value
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean)
-        .map((word) => canonicalPostUrl(word)?.split("/").at(-2) || word);
-      const query = normalized(words.join(" ")).split(/\s+/).filter(Boolean);
+      const terms = searchTerms(search.value, canonicalPostUrl);
       const all = entries.filter((entry) => {
         if (date.value && entry.date !== date.value) return false;
-        if (!query.length) return true;
-        const content = normalized(
-          [entry.title, entry.post, entry.date, ...entry.tags, ...entry.media.map((file) => file.text)].join(" "),
-        ).replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, "");
-        return query.every((word) => content.includes(word));
+        return matchesText(
+          terms,
+          [entry.title, entry.post, entry.date, ...entry.tags],
+          entry.media.map((file) => file.text),
+        );
       });
       all.sort((a, b) => b.storedAt - a.storedAt);
       count.textContent = all.length
@@ -192,7 +184,14 @@ export function createLibrary(select) {
     try {
       const result = await importExports(Array.from(exportInput.files));
       message(
-        `导入 ${result.posts} 条帖子，新增 ${result.saved} 项，已有 ${result.existing} 项。${result.missing ? `有 ${result.missing} 项缺失或无法确认，请核对所有 ZIP 分卷。` : ""}`,
+        [
+          `导入 ${result.posts} 条帖子，新增 ${result.saved} 项，已有 ${result.existing} 项。`,
+          result.repaired ? `已修复 ${result.repaired} 项。` : "",
+          result.corrupted ? `跳过 ${result.corrupted} 个校验失败的 ZIP 条目，请重新下载导出包。` : "",
+          result.missing ? `有 ${result.missing} 项缺失或无法确认，请核对所有 ZIP 分卷。` : "",
+        ]
+          .filter(Boolean)
+          .join(""),
       );
       exportInput.value = "";
     } catch (error) {

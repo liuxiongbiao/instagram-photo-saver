@@ -59,6 +59,16 @@ function exportZip(title: string, slug: string, stored = false): Buffer {
   );
 }
 
+// 让队列测试走真实的网页接口及 ZIP 输出，读取阶段仅使用本地合成媒体。
+const saveFixturePhoto: WebDownload = async (post, output) => {
+  const directory = join(output, `post-${post.shortcode}`);
+  const filename = join(directory, `${post.shortcode}.png`);
+  await mkdir(directory);
+  await writeFile(filename, front);
+  const items: DownloadItem[] = [{ position: 1, status: "saved", kind: "image", filename }];
+  return { directory, items, ...summarize(items) };
+};
+
 // 从浏览器生成的有损 WebP 提取一个 VP8 帧，封装为可播放的合成 WebM。
 async function createClip(page: Page): Promise<Buffer> {
   const webpData = await page.evaluate(() => {
@@ -309,6 +319,115 @@ test("mixed carousel preview, failed-item retry, batch history and ZIP preserve 
   assert.equal(await page.locator("#library-items .library-row").count(), 0);
 });
 
+test("a delayed result cannot override the newer queue selection", { timeout: 30_000 }, async (t) => {
+  const base = await listen(t, { download: saveFixturePhoto });
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  page.setDefaultTimeout(10_000);
+  const first = "https://www.instagram.com/p/FirstSelection/";
+  const second = "https://www.instagram.com/p/SecondSelection/";
+  await page.goto(base);
+  await page.getByRole("textbox", { name: "帖子链接" }).fill(`${first}\n${second}`);
+  await page.getByRole("button", { name: "读取链接" }).click();
+  const newerImage = page.getByRole("img", { name: "第 1 项 · SecondSelection.png" });
+  await newerImage.waitFor();
+  await page.locator("#work-status").waitFor({ state: "hidden" });
+  const olderId = await page.evaluate((url) => {
+    const queue: { url: string; id?: string }[] = JSON.parse(localStorage.getItem("ins-web-queue-v1") ?? "[]");
+    return queue.find((item) => item.url === url)?.id;
+  }, first);
+  assert(olderId);
+  let started = () => {};
+  let release = () => {};
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const olderPath = `/api/jobs/${olderId}`;
+  await page.route(`**${olderPath}`, async (route) => {
+    started();
+    await hold;
+    await route.continue().catch(() => undefined);
+  });
+  try {
+    const row = (url: string) => page.locator("#queue .queue-row").filter({ hasText: url });
+    await row(first).getByRole("button", { name: "查看结果" }).click();
+    await requested;
+    await row(second).getByRole("button", { name: "查看结果" }).click();
+    await newerImage.waitFor();
+    const zip = page.getByRole("link", { name: "下载 ZIP" });
+    const secondZip = await zip.getAttribute("href");
+    const late = page.waitForResponse(`${base}${olderPath}`);
+    release();
+    await (await late).finished();
+    // 等浏览器收完旧响应并完成渲染，校验下载入口和预览仍是最新一条。
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+    assert(await newerImage.isVisible());
+    assert.equal(await zip.getAttribute("href"), secondZip);
+  } finally {
+    release();
+  }
+});
+
+test("submitting links appends to a paused queue and retains the order across reload", {
+  timeout: 30_000,
+}, async (t) => {
+  const completed: string[] = [];
+  const base = await listen(t, {
+    download: async (post, output, options) => {
+      completed.push(post.url);
+      return saveFixturePhoto(post, output, options);
+    },
+  });
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  page.setDefaultTimeout(10_000);
+  let paused = true;
+  await page.route("**/api/jobs", (route) =>
+    paused && route.request().method() === "POST"
+      ? route.fulfill({ status: 429, json: { error: "暂时无法开始任务。" } })
+      : route.continue(),
+  );
+  await page.goto(base);
+  const input = page.getByRole("textbox", { name: "帖子链接" });
+  const submit = page.getByRole("button", { name: "读取链接" });
+  const resume = page.getByRole("button", { name: "继续队列" });
+  const order = ["PausedFirst", "PausedSecond", "AppendedThird"].map(
+    (name) => `https://www.instagram.com/p/${name}/`,
+  );
+  await input.fill(order.slice(0, 2).join("\n"));
+  await submit.click();
+  await resume.waitFor();
+  await input.fill(`${order[0]}?igsh=duplicate\n${order[2]}`);
+  await submit.click();
+  await resume.waitFor();
+  const urls = page.locator("#queue .queue-row > span:first-child");
+  assert.deepEqual(await urls.allTextContents(), order);
+
+  await input.fill(
+    Array.from({ length: 8 }, (_, index) => `https://www.instagram.com/p/Extra${index}/`).join("\n"),
+  );
+  await submit.click();
+  await page.getByText("队列还有 3 条未完成，最多可再添加 7 条。").waitFor();
+  assert.deepEqual(await urls.allTextContents(), order);
+  assert.deepEqual(completed, []);
+
+  await page.reload();
+  await resume.waitFor();
+  assert.deepEqual(await urls.allTextContents(), order);
+  paused = false;
+  await resume.click();
+  await page.getByRole("img", { name: "第 1 项 · AppendedThird.png" }).waitFor();
+  await page.locator("#work-status").waitFor({ state: "hidden" });
+  assert.deepEqual(completed, order);
+});
+
 test("Instagram export, tags and OCR are searchable after reopening offline", { timeout: 90_000 }, async (t) => {
   const base = await listen(t, {
     download: async () => {
@@ -402,6 +521,64 @@ test("Instagram export, tags and OCR are searchable after reopening offline", { 
     contents.push([entry.fileName, await buffer(await zip.openReadStreamPromise(entry))]);
   assert.deepEqual(contents, [["01.png", front]]);
   assert.deepEqual(requests, []);
+});
+
+test("ZIP import skips damaged media and repairs a legacy copy on reimport", { timeout: 30_000 }, async (t) => {
+  const base = await listen(t, {});
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  await page.goto(base);
+  const verified = exportZip("待修复素材", "RepairFixture", true);
+  const damaged = Buffer.from(verified);
+  const offset = damaged.indexOf(front);
+  assert(offset >= 0);
+  damaged[offset + 20] ^= 1;
+  const importFiles = async (...files: { name: string; buffer: Buffer }[]) => {
+    await page
+      .getByLabel("导入 Instagram JSON 导出包")
+      .setInputFiles(files.map((file) => ({ ...file, mimeType: "application/zip" })));
+    await page.getByRole("button", { name: "导入 ZIP" }).click();
+  };
+  const message = page.locator("#library-message");
+  await importFiles(
+    { name: "damaged.zip", buffer: damaged },
+    { name: "good.zip", buffer: exportZip("完整素材", "GoodFixture") },
+  );
+  await message.filter({ hasText: /新增 1 项.*跳过 1 个校验失败的 ZIP 条目/ }).waitFor();
+  await page.getByText("完整素材", { exact: true }).waitFor();
+  assert.equal(await page.getByText("待修复素材", { exact: true }).count(), 0);
+
+  await importFiles({ name: "good-copy.zip", buffer: verified });
+  await page.getByText("待修复素材", { exact: true }).waitFor();
+  // 模拟旧版本曾经缓存了损坏文件及文字。修复时标签应保留，旧文字应随文件版本一起失效。
+  const storage = "/archive-storage.js";
+  await page.evaluate(async (modulePath) => {
+    const { listEntries, updateEntry } = await import(modulePath);
+    const entries: { id: string; title: string }[] = await listEntries();
+    const imported = entries.find((entry) => entry.title === "待修复素材");
+    if (!imported) throw new Error("Missing imported fixture");
+    await updateEntry(imported.id, (entry: { media: { blob: Blob; zipCrc32?: number; text?: string }[] }) => {
+      const [file] = entry.media;
+      const blob = new Blob([new Uint8Array(file.blob.size)], { type: file.blob.type });
+      return { ...entry, tags: ["已授权"], media: [{ ...file, zipCrc32: undefined, blob, text: "过期文字" }] };
+    });
+  }, storage);
+
+  await importFiles({ name: "repaired.zip", buffer: verified });
+  await message.filter({ hasText: "已修复 1 项。" }).waitFor();
+  const restored = await page.evaluate(async (modulePath) => {
+    const { listEntries } = await import(modulePath);
+    const entries: { title: string; tags: string[]; media: { blob: Blob; text?: string }[] }[] =
+      await listEntries();
+    const entry = entries.find(({ title }) => title === "待修复素材");
+    if (!entry) throw new Error("Missing repaired fixture");
+    const [file] = entry.media;
+    return { tags: entry.tags, text: file.text, bytes: Array.from(new Uint8Array(await file.blob.arrayBuffer())) };
+  }, storage);
+  assert.deepEqual(restored.tags, ["已授权"]);
+  assert.equal(restored.text, undefined);
+  assert.deepEqual(Buffer.from(restored.bytes), front);
 });
 
 test("an unavailable OCR model reports the error and a second attempt can finish", {

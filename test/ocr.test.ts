@@ -3,7 +3,7 @@
 
 // 验证离线识别、文字搜索、旧索引失效和任务取消。
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { type TestContext, test } from "node:test";
@@ -82,6 +82,43 @@ test("OCR index ignores stale text and caches valid blank results", async (t) =>
   assert.equal(entry.files[1].text, "");
   assert.deepEqual(await index.recognize(record), { recognized: 1, blank: 0, cached: 1, failed: 0 });
   assert.deepEqual(seen, ["old", "blank", "new image bytes"]);
+});
+
+test("legacy tags and OCR follow a copied archive without applying text to replaced media", async (t) => {
+  const root = await scratch(t);
+  const { record, settings, directory } = await seed(root, Buffer.from("old image"));
+  const archive = createArchive(settings, [directory]);
+  await archive.list();
+  await archive.setTags(record.id, "已授权");
+
+  const cell = join(settings, "ocr-index", record.id, "1.json");
+  const image = await stat(join(record.folder, "test-1.png"));
+  await writeJson(cell, {
+    schemaVersion: 1,
+    position: 1,
+    name: "test-1.png",
+    size: image.size,
+    modified: image.mtimeMs,
+    changed: image.ctimeMs,
+    text: "活动海报",
+  });
+  const [original] = (await archive.list()).entries;
+  assert(matchesArchive(original, "活动海报", ""));
+  assert.equal(JSON.parse(await readFile(cell, "utf8")).schemaVersion, 2);
+
+  const restored = join(root, "restored");
+  await cp(directory, restored, { recursive: true });
+  await rename(directory, join(root, "backup"));
+  const moved = createArchive(settings, [restored]);
+  const [entry] = (await moved.list()).entries;
+  assert.equal(entry.id, record.id);
+  assert.deepEqual(entry.tags, ["已授权"]);
+  assert(matchesArchive(entry, "活动海报", ""));
+
+  await writeFile(join(restored, basename(record.folder), "test-1.png"), "new image");
+  const [replaced] = (await moved.list()).entries;
+  assert(!matchesArchive(replaced, "活动海报", ""));
+  assert.deepEqual(replaced.tags, ["已授权"]);
 });
 
 test("OCR fails locally when the offline language models are absent", async (t) => {

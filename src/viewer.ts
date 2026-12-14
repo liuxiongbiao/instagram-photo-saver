@@ -24,15 +24,20 @@ export interface Album {
   publishedAt?: number | string;
 }
 
+type Embedded = ReturnType<typeof readEmbeddedAlbum>;
+type VisibleAlbum = Album & { conflictingTotals: boolean };
+
 // 这段函数在浏览器页面中运行。根据实际可见面积，从仍留在页面中的相邻项里找出当前轮播项。
 function displayedSlide({
   previousKey,
   shortcode,
   videoOnly,
+  includeUnloaded = false,
 }: {
   previousKey: string | null;
   shortcode: string;
   videoOnly: boolean;
+  includeUnloaded?: boolean;
 }): Slide | null {
   const mainSelector = 'main, [role="main"]';
   const articleSelector = 'article, [role="article"]';
@@ -111,7 +116,11 @@ function displayedSlide({
           ...Array.from(selected.querySelectorAll<HTMLSourceElement>("source[src]"), (element) => element.src),
         ].find((url) => url.startsWith("https://"))
       : activeSource;
-  if (selected instanceof HTMLImageElement && (!source || !selected.complete || !selected.naturalWidth))
+  if (
+    !includeUnloaded &&
+    selected instanceof HTMLImageElement &&
+    (!source || !selected.complete || !selected.naturalWidth)
+  )
     return null;
 
   // 从无障碍属性或页面位置取得索引，并和媒体类型、地址一起组成翻页判定键。
@@ -130,7 +139,6 @@ function displayedSlide({
   if (key === previousKey) return null;
   const selector = article ? articleSelector : mainSelector;
 
-  if (kind === "image" && !source) return null;
   return {
     item: kind === "video" ? { kind, url: source } : { kind, url: source ?? "" },
     key,
@@ -141,13 +149,16 @@ function displayedSlide({
 }
 
 // 等待当前项加载完成或翻页生效，再把浏览器里的媒体信息读回 Node.js。
-async function waitForSlide(page: Page, post: PostLink, previousKey: string | null = null): Promise<Slide> {
+async function waitForSlide(
+  page: Page,
+  post: PostLink,
+  previousKey: string | null = null,
+  timeout = previousKey === null ? 15_000 : 7_000,
+): Promise<Slide> {
   const handle = await page.waitForFunction(
     displayedSlide,
     { previousKey, shortcode: post.shortcode, videoOnly: isReel(post.url) || isReel(page.url()) },
-    {
-      timeout: previousKey === null ? 15_000 : 7_000,
-    },
+    { timeout },
   );
   try {
     const slide = await handle.jsonValue();
@@ -176,34 +187,39 @@ async function available(button: Locator): Promise<boolean> {
 
 // 限制回退和前进的步数，避免异常页面让任务无限循环。
 const MAX_SLIDES = 64;
+const countConflict = "轮播的数量标记不一致，无法确认轮播是否完整。";
 
-// 完整的内嵌清单自带原始顺序，数组下标加一就是原帖位置。
-function embeddedAlbum(media: Media[]): Album {
-  const items = media.slice(0, MAX_SLIDES).map((item, index) => ({ position: index + 1, media: item }));
-  return {
-    items,
-    expectedTotal: media.length <= MAX_SLIDES ? media.length : undefined,
-    incomplete: media.length > MAX_SLIDES ? "轮播超出本次读取上限。" : undefined,
-  };
-}
-
-function combineAlbum(known: Media[], visible?: Album): Album {
-  const result = embeddedAlbum(known);
+// 内嵌数组提供顺序。轮播总数需要数量字段或页面标记支持，不能用数组长度代替。
+function embeddedAlbum(embedded: Embedded, visible?: VisibleAlbum): Album | undefined {
+  const { items: media, isCarousel, conflictingTotals } = embedded;
+  if (!media) return;
+  const total = isCarousel ? embedded.total : 1;
   const rendered = new Map(visible?.items.map(({ position, media }) => [position, media]));
-  for (const item of result.items) {
-    // 仅用同一位置的视频填补元数据空缺，播放器的图片封面不会当作视频结果。
-    const candidate = rendered.get(item.position);
+  const items = media.slice(0, MAX_SLIDES).map((item, index) => {
+    const position = index + 1;
+    const candidate = rendered.get(position);
+    // 只用同一位置的有效视频地址来补播放器数据，保留元数据中的媒体 ID。
     if (
-      item.media.kind === "video" &&
-      !item.media.url &&
-      candidate?.kind === "video" &&
-      candidate.url &&
+      item.kind === "video" &&
+      !item.url &&
+      candidate?.url &&
+      candidate.kind === "video" &&
       isMediaUrl(candidate.url)
     ) {
-      item.media = { ...item.media, url: candidate.url };
+      return { position, media: { ...item, url: candidate.url } };
     }
-  }
-  return result;
+    return { position, media: item };
+  });
+  let incomplete: string | undefined;
+  if (conflictingTotals || (total !== null && media.length > total)) incomplete = countConflict;
+  else if ((total ?? media.length) > MAX_SLIDES) incomplete = "轮播超出本次读取上限。";
+  else if (total === null) incomplete = `无法确认轮播是否完整。已识别 ${items.length} 项。`;
+  else if (items.length < total) incomplete = `轮播标明共有 ${total} 项，本次识别了 ${items.length} 项。`;
+  return {
+    items,
+    expectedTotal: total !== null && total >= media.length && total <= MAX_SLIDES ? total : undefined,
+    incomplete,
+  };
 }
 
 function isReel(url: string): boolean {
@@ -284,21 +300,22 @@ async function displayedPublicationTime(
   }
 }
 
-// 优先解析页面已有的数据。缺少视频地址时，再读取当前播放器或等待浏览器收到帖子数据。
+// 先核对页面上的数量标记。数量未知或地址不全时，再翻页确认媒体和位置。
 export async function readAlbum(
   page: Page,
   post: PostLink,
   responseMetadata: () => Promise<string[]>,
 ): Promise<Album | undefined> {
   const scripts = page.locator('script[type="application/json"]');
-  const metadata = async (total: number | null = null) => {
+  const videoOnly = isReel(post.url) || isReel(page.url());
+  const metadata = async (total: number | null) => {
     const result = readEmbeddedAlbum(
       [...(await scripts.allTextContents()), ...(await responseMetadata())],
       post.shortcode,
       total,
     );
     // Reel 的独立图片数据可能只是封面。确认类型后才把它作为可保存的视频条目。
-    if ((isReel(post.url) || isReel(page.url())) && result.items?.every((item) => item.kind === "image")) {
+    if (videoOnly && result.items?.every((item) => item.kind === "image")) {
       result.items = undefined;
     }
     return result;
@@ -311,33 +328,53 @@ export async function readAlbum(
     ...album,
     publishedAt: publishedAt ?? (await displayedPublicationTime(page, post, scope)),
   });
-  let embedded = await metadata();
-  if (embedded.items?.every((item) => item.url))
-    return withDate(embeddedAlbum(embedded.items), embedded.publishedAt);
+  // 即使首图仍在加载，布局中已有的数量标记也应参与核对。
+  const hint = await page.evaluate(displayedSlide, {
+    previousKey: null,
+    shortcode: post.shortcode,
+    videoOnly,
+    includeUnloaded: true,
+  });
+  const initial = await metadata(hint?.total ?? null);
+  const candidate = embeddedAlbum(initial);
+  const ready = candidate?.items.every(({ media }) => media.url);
+  if (candidate && ready && !candidate.incomplete) return withDate(candidate, initial.publishedAt, hint?.scope);
 
-  const first = await waitForSlide(page, post).catch((error: unknown) => {
+  const first = await waitForSlide(page, post, null, ready ? 1_500 : undefined).catch((error: unknown) => {
     if (!(error instanceof errors.TimeoutError)) throw error;
     return undefined;
   });
-  const initialDate = embedded.publishedAt;
-  embedded = await metadata(first?.total ?? null);
-  const publishedAt = embedded.publishedAt ?? initialDate;
-  if (embedded.items?.every((item) => item.url))
-    return withDate(embeddedAlbum(embedded.items), publishedAt, first?.scope);
-  if (!first) return embedded.items && withDate(embeddedAlbum(embedded.items), publishedAt);
+  const total = Math.max(hint?.total ?? 0, first?.total ?? 0) || null;
+  const embedded = await metadata(total);
+  embedded.conflictingTotals ||=
+    initial.conflictingTotals || Boolean(hint?.total && first?.total && hint.total !== first.total);
+  const publishedAt = embedded.publishedAt ?? initial.publishedAt;
+  const refreshed = embeddedAlbum(embedded);
+  if (!first) return refreshed && withDate(refreshed, publishedAt, hint?.scope);
+  if (refreshed && !refreshed.incomplete && refreshed.items.every(({ media }) => media.url))
+    return withDate(refreshed, publishedAt, first.scope);
 
   const visible = await readVisibleAlbum(page, post, first, embedded);
   const latest = await metadata(visible.expectedTotal ?? embedded.total);
-  const known = latest.items ?? embedded.items;
-  return withDate(known ? combineAlbum(known, visible) : visible, latest.publishedAt ?? publishedAt, first.scope);
+  if (visible.conflictingTotals || latest.conflictingTotals) {
+    return withDate({ ...visible, incomplete: countConflict }, latest.publishedAt ?? publishedAt, first.scope);
+  }
+  // 页面读到更多位置或确认有缺口时，保留实际位置，避免较短的内嵌数组覆盖它。
+  const known = latest.items;
+  const useKnown =
+    known &&
+    known.length >= (visible.items.at(-1)?.position ?? 0) &&
+    (visible.expectedTotal === undefined || known.length === visible.expectedTotal);
+  const album = (useKnown && embeddedAlbum(latest, visible)) || visible;
+  return withDate(album, latest.publishedAt ?? publishedAt, first.scope);
 }
 
 async function readVisibleAlbum(
   page: Page,
   post: PostLink,
   first: Slide,
-  embedded: ReturnType<typeof readEmbeddedAlbum>,
-): Promise<Album> {
+  embedded: Embedded,
+): Promise<VisibleAlbum> {
   const scope = page.locator(first.scope.selector).nth(first.scope.index);
   const next = carouselButton(scope, [
     "Next",
@@ -384,34 +421,38 @@ async function readVisibleAlbum(
   // 记录读过的项以识别回环，有可信总数时用它确认是否已经读完。
   const seen = new Set<string>();
   let expectedTotal = embedded.total ?? current.total;
-  const finish = (incomplete?: string): Album => ({
+  let conflictingTotals = embedded.conflictingTotals;
+  const finish = (incomplete?: string): VisibleAlbum => ({
     items,
-    expectedTotal: expectedTotal !== null && expectedTotal <= MAX_SLIDES ? expectedTotal : undefined,
+    expectedTotal:
+      expectedTotal !== null && expectedTotal <= MAX_SLIDES && expectedTotal >= (items.at(-1)?.position ?? 0)
+        ? expectedTotal
+        : undefined,
+    conflictingTotals,
     incomplete,
   });
   const missing = () => `轮播标明共有 ${expectedTotal} 项，页面读取了 ${items.length} 项。`;
   while (items.length < MAX_SLIDES) {
     if (seen.has(current.key)) return finish("轮播回到了已读取的位置。");
     seen.add(current.key);
-    if (current.total !== null) expectedTotal = Math.max(expectedTotal ?? 0, current.total);
+    if (current.total !== null) {
+      conflictingTotals ||= expectedTotal !== null && expectedTotal !== current.total;
+      expectedTotal = Math.max(expectedTotal ?? 0, current.total);
+    }
     // 页面提供明确位置时沿用它，避免在第 1 项跳到第 3 项时把后者误编号为第 2 项。
     const lastPosition = items.at(-1)?.position ?? 0;
     const position = current.position ?? lastPosition + 1;
-    if (
-      position <= lastPosition ||
-      position > MAX_SLIDES ||
-      (expectedTotal !== null && position > expectedTotal)
-    ) {
+    if (position <= lastPosition || position > MAX_SLIDES) {
       if (items.length === 0) throw new Error("无法确认轮播中的原帖位置。");
       return finish("轮播的位置标记不一致，无法确认剩余项目。");
     }
+    conflictingTotals ||= expectedTotal !== null && position > expectedTotal;
     items.push({ position, media: current.item });
-    if (expectedTotal === position) return finish(items.length === expectedTotal ? undefined : missing());
 
     try {
       // 按钮消失只能说明无法继续翻页。已识别为轮播却缺少总数时，需要返回完整性提示。
       if (!(await available(next))) {
-        if (expectedTotal !== null) return finish(missing());
+        if (expectedTotal !== null) return finish(items.length === expectedTotal ? undefined : missing());
         if (embedded.isCarousel || position > 1 || rewinding.size > 0) {
           return finish(`无法确认轮播是否完整。页面读取了 ${items.length} 项。`);
         }

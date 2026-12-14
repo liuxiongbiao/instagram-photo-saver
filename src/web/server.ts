@@ -30,6 +30,7 @@ const assets = [
   ["/ocr-worker.js", "./public/ocr-worker.js", javascript],
   ["/service-worker.js", "./public/service-worker.js", javascript],
   ["/archive-format.js", "../archive/export-format.mjs", javascript],
+  ["/search-text.js", "../archive/search-text.mjs", javascript],
   ["/third-party-notices", "../../THIRD_PARTY_NOTICES", plainText],
   ["/licenses/fflate.txt", "../../node_modules/fflate/LICENSE", plainText],
   ["/licenses/tesseract.txt", "../../node_modules/tesseract.js/LICENSE.md", plainText],

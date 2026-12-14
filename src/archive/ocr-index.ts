@@ -2,21 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // 维护桌面素材的文字索引，核对文件版本并保存识别结果。
+import { createHash } from "node:crypto";
 import type { Stats } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { DownloadItem } from "../downloader.ts";
 import { localOcrRunner, type OcrRunner, OcrUnavailable } from "./ocr-engine.ts";
 import { localFile, type MediaRecord, recordObject, writeJson } from "./reports.ts";
-
-interface IndexedText {
-  position: number;
-  name: string;
-  size: number;
-  modified: number;
-  changed: number;
-  text: string;
-}
 
 export interface OcrSummary {
   recognized: number;
@@ -27,12 +19,20 @@ export interface OcrSummary {
 
 const imageLimit = 24 * 1024 * 1024;
 
-function stamp(position: number, name: string, info: Stats): Omit<IndexedText, "text"> {
+function stamp(position: number, name: string, info: Stats) {
   return { position, name, size: info.size, modified: info.mtimeMs, changed: info.ctimeMs };
 }
 
-function matches(item: Record<string, unknown>, current: Omit<IndexedText, "text">): boolean {
+function matches(item: Record<string, unknown>, current: ReturnType<typeof stamp>): boolean {
   return Object.entries(current).every(([key, value]) => item[key] === value);
+}
+
+function fileIdentity(info: Stats): string {
+  return `${info.dev}:${info.ino}`;
+}
+
+function contentHash(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 function imageFiles(record: MediaRecord) {
@@ -64,12 +64,40 @@ export function createOcrIndex(settings: string, runOcr: OcrRunner = localOcrRun
     for (const file of imageFiles(record)) {
       const name = `${file.position}.json`;
       if (!storedFiles.has(name)) continue;
-      const stored = await readCell(join(directory, name));
-      if (stored?.schemaVersion !== 1 || typeof stored.text !== "string") continue;
+      const path = join(directory, name);
+      const stored = await readCell(path);
+      if (typeof stored?.text !== "string") continue;
       const stats = await localFile(file.filename);
-      if (stats && matches(stored, stamp(file.position, basename(file.filename), stats))) {
+      if (!stats?.size || stats.size > imageLimit) continue;
+      const current = stamp(file.position, basename(file.filename), stats);
+      const identity = fileIdentity(stats);
+      const verified =
+        stored.schemaVersion === 2 && typeof stored.digest === "string" && /^[a-f0-9]{64}$/.test(stored.digest);
+      if (verified && matches(stored, current) && stored.identity === identity) {
         index.set(file.position, stored.text);
+        continue;
       }
+      if (verified) {
+        if (stored.position !== current.position || stored.name !== current.name || stored.size !== current.size)
+          continue;
+      } else if (stored.schemaVersion !== 1 || !matches(stored, current)) continue;
+
+      // 已搬迁或复制的图片可能有新的文件时间。只有字节一致才复用文字，并迁移可核对的旧索引。
+      const bytes = await readFile(file.filename).catch(() => undefined);
+      if (bytes?.length !== current.size) continue;
+      const latest = await localFile(file.filename);
+      if (
+        !latest ||
+        !matches(current, stamp(file.position, current.name, latest)) ||
+        fileIdentity(latest) !== identity
+      )
+        continue;
+      const digest = contentHash(bytes);
+      if (verified && digest !== stored.digest) continue;
+      index.set(file.position, stored.text);
+      await writeJson(path, { schemaVersion: 2, ...current, identity, digest, text: stored.text }).catch(
+        () => undefined,
+      );
     }
     return index;
   }
@@ -92,13 +120,16 @@ export function createOcrIndex(settings: string, runOcr: OcrRunner = localOcrRun
             continue;
           }
           const current = stamp(file.position, basename(file.filename), info);
+          const identity = fileIdentity(info);
           let text: string;
+          let digest: string;
           try {
             const bytes = await readFile(file.filename, { signal });
             if (bytes.length !== info.size) {
               summary.failed++;
               continue;
             }
+            digest = contentHash(bytes);
             text = (await recognize(bytes)).trim().slice(0, 16_000);
           } catch (error) {
             signal?.throwIfAborted();
@@ -108,14 +139,24 @@ export function createOcrIndex(settings: string, runOcr: OcrRunner = localOcrRun
           }
           signal?.throwIfAborted();
           const latest = await localFile(file.filename);
-          if (!latest || !matches(current, stamp(file.position, basename(file.filename), latest))) {
+          if (
+            !latest ||
+            !matches(current, stamp(file.position, current.name, latest)) ||
+            fileIdentity(latest) !== identity
+          ) {
             summary.failed++;
             continue;
           }
           if (text) summary.recognized++;
           else summary.blank++;
           // 每张图单独写入，关闭应用仍可查到已完成的文字。
-          await writeJson(join(output, `${file.position}.json`), { schemaVersion: 1, ...current, text });
+          await writeJson(join(output, `${file.position}.json`), {
+            schemaVersion: 2,
+            ...current,
+            identity,
+            digest,
+            text,
+          });
         }
       }, signal);
       return summary;

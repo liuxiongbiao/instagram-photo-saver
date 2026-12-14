@@ -11,7 +11,7 @@ import { pipeline } from "node:stream/promises";
 import { crc32 } from "node:zlib";
 import { type Entry, openPromise, type ZipFile } from "yauzl";
 import { type ExportPost, metadataPattern, parsePosts, relativeMedia } from "./export-format.mjs";
-import { canonicalPost, localFile, mediaKind, reportName, safeId, writeJson } from "./reports.ts";
+import { canonicalPost, localFile, mediaKind, readRecord, reportName, safeId, writeJson } from "./reports.ts";
 
 interface ZipItem {
   zip: ZipFile;
@@ -112,6 +112,7 @@ export async function importInstagramExport(paths: string[], output: string): Pr
       await mkdir(folder, { recursive: true });
       const folderStats = await lstat(folder);
       if (!folderStats.isDirectory()) throw new Error("无法访问导入目录。");
+      const archiveId = (await readRecord(folder))?.id ?? id;
       const saved = [];
       for (const [index, uri] of post.media.entries()) {
         const position = index + 1;
@@ -155,6 +156,7 @@ export async function importInstagramExport(paths: string[], output: string): Pr
       }
       await writeJson(filename, {
         schemaVersion: 3,
+        archiveId,
         source: "import",
         post: post.post,
         date: post.date,

@@ -390,6 +390,48 @@ test("uses the matching post's embedded carousel even before the main photo has 
   assert.deepEqual(await Promise.all(result.saved.map((path) => readFile(path))), [images[0], images[2]]);
 });
 
+// 两项内嵌数据无法覆盖页面标明的第 3 项。页面能继续翻页时仍能读到第 3 项。
+for (const order of [
+  [0, 1],
+  [0, 1, 2],
+]) {
+  test(`uses the displayed carousel total when the embedded list has two of ${order.length} visible slides`, async (t) => {
+    const inline = {
+      code: post.shortcode,
+      carousel_media: [0, 1].map((index) => ({ display_url: imageUrl(index) })),
+    };
+    const { page, output } = await fixture(
+      t,
+      carousel(order, 3, "article", `<script type="application/json">${JSON.stringify(inline)}</script>`),
+    );
+    const result = await downloadPost(page, post, output);
+    assert.equal(result.expectedTotal, 3);
+    assert.equal(result.saved.length, order.length);
+    if (order.length === 2) {
+      assert.match(result.incomplete ?? "", /共有 3 项/);
+      assert.equal(result.items[2]?.status, "unverified");
+    } else {
+      assert.equal(result.incomplete, undefined);
+      assert.deepEqual(await readFile(result.saved[2]), images[2]);
+    }
+  });
+}
+
+test("warns when explicit carousel totals conflict even after reading all visible slides", async (t) => {
+  const inline = {
+    code: post.shortcode,
+    carousel_media_count: 2,
+    carousel_media: [0, 1].map((index) => ({ display_url: imageUrl(index) })),
+  };
+  const { page, output } = await fixture(
+    t,
+    carousel([0, 1, 2], 3, "article", `<script type="application/json">${JSON.stringify(inline)}</script>`),
+  );
+  const result = await downloadPost(page, post, output);
+  assert.equal(result.saved.length, 3);
+  assert.match(result.incomplete ?? "", /数量标记不一致/);
+});
+
 // 视频没有可保存的地址时仍占原位，后续照片保留原始编号。
 test("preserves original indices around a video and reports a truncated carousel", async (t) => {
   const { page, output } = await fixture(t, carousel([1, "video", 4], 4));
@@ -598,6 +640,8 @@ test("retries only the failed third photo in the original directory with a fresh
   assert(saved);
   const after = await downloadPost(refreshed.page, post, refreshed.output, { retry: saved.session });
   assert.equal(after.directory, before.directory);
+  assert.match(before.archiveId ?? "", /^[a-f0-9]{64}$/);
+  assert.equal(after.archiveId, before.archiveId);
   assert.deepEqual(refreshed.requested, [2]);
   assert.deepEqual(
     after.items.map((item) => item.status),
@@ -626,7 +670,9 @@ test("retries a legacy report with its original photo naming scheme", async (t) 
   assert(before.directory);
   const reportPath = join(before.directory, "download-report.json");
   const report = JSON.parse(await readFile(reportPath, "utf8"));
+  delete report.archiveId;
   delete report.snapshot.photoDate;
+  report.expectedTotal = 3;
   for (const [index, name] of ["MockPost_01.png", "MockPost_02.png"].entries()) {
     await rename(before.saved[index], join(before.directory, name));
     report.items[index].filename = name;
@@ -638,6 +684,8 @@ test("retries a legacy report with its original photo naming scheme", async (t) 
   const refreshed = await fixture(t, embeddedPhotos([0, 1, 2], "fresh", publication));
   const result = await downloadPost(refreshed.page, post, refreshed.output, { retry: saved.session });
   assert.equal(result.directory, before.directory);
+  assert.equal(result.expectedTotal, undefined);
+  assert.match(result.incomplete ?? "", /无法确认轮播是否完整/);
   assert.deepEqual(
     result.saved.map((file) => basename(file)),
     ["MockPost_01.png", "MockPost_02.png", "MockPost_03.png"],

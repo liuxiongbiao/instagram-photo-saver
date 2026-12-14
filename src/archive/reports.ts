@@ -11,6 +11,8 @@ import { parsePostLink } from "../media.ts";
 import { canonicalPostUrl, hasControlCharacters, mediaKind, recordObject } from "./export-format.mjs";
 
 export const reportName = "download-report.json";
+const legacyIdentityName = ".ins-archive-id";
+
 export { hasControlCharacters, imageTypes, mediaKind, recordObject } from "./export-format.mjs";
 
 export interface MediaRecord {
@@ -34,6 +36,22 @@ export const canonicalPost = canonicalPostUrl;
 
 export function safeId(value: string): string {
   return createHash("sha256").update(value).digest("hex");
+}
+
+function validId(value: unknown): value is string {
+  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+}
+
+// 老记录沿用原索引键，并把它留在原目录。独立文件避免与下载进度更新同一份清单。
+async function archiveIdentity(folder: string, reported: unknown): Promise<string> {
+  if (validId(reported)) return reported;
+  const filename = join(folder, legacyIdentityName);
+  const info = await localFile(filename);
+  const stored = info && info.size <= 128 && (await readFile(filename, "utf8").catch(() => "")).trim();
+  if (validId(stored)) return stored;
+  const original = safeId(folder);
+  if (!info) await writeFile(filename, `${original}\n`, { flag: "wx" }).catch(() => undefined);
+  return original;
 }
 
 export async function writeJson(path: string, data: unknown): Promise<void> {
@@ -129,8 +147,9 @@ export async function readRecord(folder: string): Promise<MediaRecord | undefine
     if (items.some((item, index) => item.position !== index + 1)) return;
     const savedDate = typeof data.date === "string" ? Date.parse(data.date) : NaN;
     const date = new Date(Number.isFinite(savedDate) ? savedDate : info.birthtimeMs).toISOString();
+    const id = await archiveIdentity(folder, data.archiveId);
     return {
-      id: safeId(folder),
+      id,
       folder,
       source,
       post,
@@ -142,6 +161,7 @@ export async function readRecord(folder: string): Promise<MediaRecord | undefine
             ? parsePostLink(post).shortcode
             : basename(folder),
       session: {
+        archiveId: id,
         directory: folder,
         items,
         ...summarize(items),

@@ -115,9 +115,10 @@ export function createDownloadQueue(
           updateEntry(entry, { phase: "cancelled" });
           continue;
         }
-        if (previous) {
-          const retry = resumableSession(previous);
-          const { snapshot: _snapshot, ...result } = retry ?? previous;
+        const retry = previous && resumableSession(previous);
+        // 全部失败且没有可核对的位置时，重新读取原帖。已有文件仍由历史结果去重。
+        if (previous && (previous.saved.length || retry)) {
+          const { snapshot: _snapshot, archiveId: _archiveId, ...result } = retry ?? previous;
           entry.job.restore(post, directory, retry ?? previous);
           if (recover && retry) entry.job.retry();
           else

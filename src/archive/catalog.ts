@@ -69,7 +69,10 @@ async function readFromRoot(root: string, shortcode?: string): Promise<MediaReco
 }
 
 export async function findPrevious(post: PostLink, directory: string) {
-  return (await readFromRoot(directory, post.shortcode)).find((record) => record.post === post.url)?.session;
+  const sessions = (await readFromRoot(directory, post.shortcode))
+    .filter((record) => record.post === post.url)
+    .map((record) => record.session);
+  return sessions.find((session) => session.saved.length || resumableSession(session)) ?? sessions[0];
 }
 
 // 下载根目录、标签和待处理队列都位于应用数据目录，与浏览器资料无关。
@@ -104,7 +107,8 @@ export function createArchive(settings: string, defaults: string[]) {
   // 已展示的记录按本地 ID 访问。操作前重新读取报表，避免文件移动后打开错误路径。
   async function get(id: string): Promise<MediaRecord | undefined> {
     const known = records.get(id);
-    return known && readRecord(known.folder);
+    const current = known && (await readRecord(known.folder));
+    return current?.id === id ? current : undefined;
   }
 
   function updateFile(filename: string, update: (before: unknown) => unknown): Promise<void> {

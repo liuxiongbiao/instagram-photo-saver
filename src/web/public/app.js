@@ -29,6 +29,7 @@ const maxLinks = 10;
 const previewUrls = new Set();
 let selected;
 let localPreview;
+let selectionRevision = 0;
 let running = false;
 let queue = [];
 try {
@@ -70,9 +71,13 @@ function setProgress(value) {
   } else progress.removeAttribute("value");
 }
 
+function isPending(item) {
+  return item.state === "pending" || item.state === "running";
+}
+
 function renderQueue() {
   queuePanel.hidden = !queue.length;
-  resume.hidden = running || !queue.some((item) => item.state === "pending" || item.state === "running");
+  resume.hidden = running || !queue.some(isPending);
   const labels = { pending: "等待中", running: "读取中", ready: "已完成", failed: "读取失败", cached: "本地已有" };
   queueList.replaceChildren(
     ...queue.map((item) => {
@@ -90,7 +95,7 @@ function renderQueue() {
         view.type = "button";
         view.textContent = "查看结果";
         view.disabled = running;
-        view.addEventListener("click", () => void openItem(item).catch(showError));
+        view.addEventListener("click", () => void openItem(item));
         row.append(view);
       }
       return row;
@@ -196,7 +201,11 @@ function showLocal(entry, focus = false) {
   if (focus) title.focus();
 }
 
-const library = createLibrary((entry) => showLocal(entry, true));
+const library = createLibrary((entry) => {
+  selectionRevision++;
+  errorBox.hidden = true;
+  showLocal(entry, true);
+});
 
 async function saveMedia(item, result) {
   const id = `job:${item.id}`;
@@ -238,40 +247,51 @@ async function track(id) {
   }
 }
 
-async function finishItem(item, value, cache = true) {
+async function finishItem(item, value, revision, cache = true) {
   item.state = value.status;
   item.error = value.error;
-  showResult(item, value);
+  if (revision === selectionRevision) showResult(item, value);
   if (cache && value.result) {
     try {
       await saveMedia(item, value.result);
     } catch (error) {
-      showError(
-        error.name === "QuotaExceededError" ? new Error("浏览器空间不足。可通过预览区下载本次结果。") : error,
-      );
+      if (revision === selectionRevision) {
+        showError(
+          error.name === "QuotaExceededError" ? new Error("浏览器空间不足。可通过预览区下载本次结果。") : error,
+        );
+      }
     }
   }
-  if (value.status === "failed" && value.error) showError(new Error(value.error));
+  if (revision === selectionRevision && value.status === "failed" && value.error)
+    showError(new Error(value.error));
   saveQueue();
 }
 
-async function openItem(item) {
+// 每次选择使先前的异步预览失效，下载链接和重试按钮始终使用当前结果。
+async function openItem(item, revision = ++selectionRevision) {
+  if (revision !== selectionRevision) return;
   errorBox.hidden = true;
-  if (item.id && navigator.onLine) {
-    const value = await readJson(`/api/jobs/${item.id}`).catch((error) => {
-      if (!(error instanceof TypeError) && error.status !== 404) throw error;
-    });
-    if (value?.status === "ready" || value?.status === "failed") {
-      // 已存入过素材库的任务只预览。打开旧结果时保留用户的本地删除操作。
-      await finishItem(item, value, !item.archive);
-      return;
+  results.hidden = true;
+  selected = undefined;
+  localPreview = undefined;
+  try {
+    if (item.id && navigator.onLine) {
+      const value = await readJson(`/api/jobs/${item.id}`).catch((error) => {
+        if (!(error instanceof TypeError) && error.status !== 404) throw error;
+      });
+      if (revision !== selectionRevision) return;
+      if (value?.status === "ready" || value?.status === "failed") {
+        // 已存入过素材库的任务只预览。打开旧结果时保留用户的本地删除操作。
+        await finishItem(item, value, revision, !item.archive);
+        return;
+      }
     }
-  }
-  const local = item.archive && (await readEntry(item.archive));
-  if (local) showLocal(local);
-  else {
-    results.hidden = true;
-    showError(new Error(item.error || "服务器上的结果已过期，可以重新读取链接。"));
+    const local = item.archive && (await readEntry(item.archive));
+    if (revision !== selectionRevision) return;
+    if (local) showLocal(local);
+    else showError(new Error(item.error || "服务器上的结果已过期，可以重新读取链接。"));
+  } catch (error) {
+    if (revision === selectionRevision) showError(error);
   }
 }
 
@@ -282,10 +302,10 @@ async function findLocal(url) {
     .sort((a, b) => b.storedAt - a.storedAt)[0];
 }
 
-async function processItem(item) {
+async function processItem(item, revision) {
   if (item.id) {
     try {
-      return await finishItem(item, await track(item.id));
+      return await finishItem(item, await track(item.id), revision);
     } catch (error) {
       if (error.status !== 404) throw error;
       item.id = undefined;
@@ -296,7 +316,7 @@ async function processItem(item) {
     item.state = "cached";
     item.archive = local.id;
     if (local.id.startsWith("job:")) item.id = local.id.slice(4);
-    await openItem(item);
+    await openItem(item, revision);
     item.state = "cached";
     saveQueue();
     return;
@@ -309,11 +329,12 @@ async function processItem(item) {
   item.id = job.id;
   item.state = "running";
   saveQueue();
-  await finishItem(item, await track(item.id));
+  await finishItem(item, await track(item.id), revision);
 }
 
 async function work(action) {
   if (running) return;
+  const revision = ++selectionRevision;
   running = true;
   submit.disabled = true;
   input.readOnly = true;
@@ -323,9 +344,9 @@ async function work(action) {
   setProgress({ status: "running" });
   renderQueue();
   try {
-    await action();
+    await action(revision);
   } catch (error) {
-    showError(error);
+    if (revision === selectionRevision) showError(error);
   } finally {
     running = false;
     status.hidden = true;
@@ -337,16 +358,16 @@ async function work(action) {
 }
 
 function runQueue() {
-  return work(async () => {
+  return work(async (revision) => {
     for (const item of queue) {
-      if (item.state !== "pending" && item.state !== "running") continue;
+      if (!isPending(item)) continue;
       try {
-        await processItem(item);
+        await processItem(item, revision);
       } catch (error) {
         if (error instanceof TypeError || error.status === 429) throw error;
         item.error = error.message;
         item.state = "failed";
-        showError(error);
+        if (revision === selectionRevision) showError(error);
         saveQueue();
       }
     }
@@ -365,8 +386,26 @@ form.addEventListener("submit", (event) => {
     showError(new Error(`每批请输入 1 到 ${maxLinks} 条帖子链接。`));
     return;
   }
+  // 追加新链接时始终保留还没处理完的任务。同一待处理链接只保留原来的条目。
+  const pending = queue.filter(isPending);
+  const pendingUrls = new Set(pending.map((item) => item.url));
+  const additions = urls.filter((url) => !pendingUrls.has(url));
+  const pendingCount = pending.length;
+  if (pendingCount + additions.length > maxLinks) {
+    showError(new Error(`队列还有 ${pendingCount} 条未完成，最多可再添加 ${maxLinks - pendingCount} 条。`));
+    return;
+  }
   results.hidden = true;
-  queue = urls.map((url) => ({ url, state: "pending", force: force.checked }));
+  if (pendingCount) {
+    // 队列面板保留最近的已完成条目，满额时为新增任务腾出位置。
+    let discard = Math.max(0, queue.length + additions.length - maxLinks);
+    queue = queue.filter((item) => {
+      if (isPending(item) || discard === 0) return true;
+      discard--;
+      return false;
+    });
+  } else queue = [];
+  queue.push(...additions.map((url) => ({ url, state: "pending", force: force.checked })));
   saveQueue();
   void runQueue();
 });
@@ -374,11 +413,11 @@ form.addEventListener("submit", (event) => {
 retry.addEventListener("click", () => {
   const item = selected;
   if (!item?.id) return;
-  void work(async () => {
+  void work(async (revision) => {
     await readJson(`/api/jobs/${item.id}/retry`, { method: "POST" });
     item.state = "running";
     saveQueue();
-    await finishItem(item, await track(item.id));
+    await finishItem(item, await track(item.id), revision);
   });
 });
 
@@ -403,9 +442,7 @@ zip.addEventListener("click", async (event) => {
 
 resume.addEventListener("click", () => void runQueue());
 renderQueue();
-const previous = queue.findLast(
-  (item) => item.state !== "pending" && item.state !== "running" && (item.id || item.archive),
-);
-if (previous) void openItem(previous).catch(showError);
+const previous = queue.findLast((item) => !isPending(item) && (item.id || item.archive));
+if (previous) void openItem(previous);
 if ("serviceWorker" in navigator)
   void navigator.serviceWorker.register("/service-worker.js").catch(() => undefined);

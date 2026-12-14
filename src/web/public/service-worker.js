@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // 仅缓存网页和 OCR 程序资源，断网后仍可打开素材库并识别本地图片。
-const cacheName = "ins-web-shell-v2";
+const cacheName = "ins-web-shell-v4";
 const shell = [
   "/",
   "/app.js",
@@ -12,6 +12,7 @@ const shell = [
   "/offline-ocr.js",
   "/ocr-worker.js",
   "/archive-format.js",
+  "/search-text.js",
   "/styles.css",
   "/vendor/fflate.js",
 ];

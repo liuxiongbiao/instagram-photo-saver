@@ -27,7 +27,16 @@ test("pasting a link and pressing Enter saves once and opens the resulting folde
     }).outputText;
   const renderer = compile(source);
   const library = compile(await readAsset("library-ui.ts"));
-  const search = compile(await readFile(new URL("../src/archive/search.ts", import.meta.url), "utf8"));
+  const [searchSource, searchText, exportFormat] = await Promise.all(
+    ["search.ts", "search-text.mjs", "export-format.mjs"].map((name) =>
+      readFile(new URL(`../src/archive/${name}`, import.meta.url), "utf8"),
+    ),
+  );
+  const archiveScripts = new Map([
+    ["/archive/search.js", compile(searchSource)],
+    ["/archive/search-text.mjs", searchText],
+    ["/archive/export-format.mjs", exportFormat],
+  ]);
   const browser = await chromium.launch({ channel: "chrome" }).catch(() => chromium.launch({ channel: "msedge" }));
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -129,7 +138,8 @@ test("pasting a link and pressing Enter saves once and opens the resulting folde
     if (path === "/styles.css") return route.fulfill({ contentType: "text/css", body: css });
     if (path === "/renderer.js") return route.fulfill({ contentType: "text/javascript", body: renderer });
     if (path === "/library-ui.js") return route.fulfill({ contentType: "text/javascript", body: library });
-    if (path === "/archive/search.js") return route.fulfill({ contentType: "text/javascript", body: search });
+    const archiveScript = archiveScripts.get(path);
+    if (archiveScript) return route.fulfill({ contentType: "text/javascript", body: archiveScript });
     return route.abort();
   });
   await page.goto("https://desktop.test/");
@@ -148,7 +158,7 @@ test("pasting a link and pressing Enter saves once and opens the resulting folde
   await page.getByRole("img", { name: "sample.png" }).waitFor();
   await page.getByRole("button", { name: "离线识别图片文字" }).click();
   await page.getByText(/识别到文字 1 张/).waitFor();
-  await page.getByRole("searchbox", { name: "搜索" }).fill("图片文字样例");
+  await page.getByRole("searchbox", { name: "搜索" }).fill("图片文字样例 旅行");
   await page.getByRole("button", { name: "归档样本", exact: true }).waitFor();
   await page.getByRole("button", { name: "本地素材库" }).click();
 
